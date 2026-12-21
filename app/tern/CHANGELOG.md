@@ -13,6 +13,12 @@ versions (`src/changelog.rs`).
 
 ## Unreleased
 
+### Fixed
+
+#### omp & agent chats
+
+- ACP chats could drop or corrupt pasted images and text when the terminal split clipboard data across packets.
+
 ## 1.0.1
 
 ### Breaking Changes

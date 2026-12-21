@@ -61,7 +61,7 @@ enum State {
 		primary: bool,
 	},
 	/// Reading the chosen type.
-	Reading { key: String, kind: FileType, data: Vec<u8> },
+	Reading { key: String, kind: FileType, data: Vec<u8>, pending: Vec<u8> },
 }
 
 /// The OSC 5522 paste-event state machine.
@@ -153,11 +153,17 @@ impl Paste {
 					);
 				}
 			},
-			State::Reading { key, data, .. } => {
+			State::Reading { key, data, pending, .. } => {
 				if key != mime || body.is_empty() {
 					return;
 				}
-				match base64::decode_forgiving(body) {
+				// DATA boundaries need not align with base64 quanta. Decode
+				// complete groups now, including independently padded packets.
+				pending.extend(body.iter().copied().filter(|b| !b.is_ascii_whitespace()));
+				let whole = pending.len() / 4 * 4;
+				let chunk = base64::decode_forgiving(&pending[..whole]);
+				pending.drain(..whole);
+				match chunk {
 					Ok(chunk) => data.extend_from_slice(&chunk),
 					Err(error) => {
 						tracing::warn!(%error, "a pasted chunk is not base64");
@@ -190,10 +196,23 @@ impl Paste {
 				} else {
 					format!("\x1b]5522;{head}:mime={encoded}\x07")
 				};
-				self.state = State::Reading { key: key.to_owned(), kind, data: Vec::new() };
+				self.state = State::Reading {
+					key:     key.to_owned(),
+					kind,
+					data:    Vec::new(),
+					pending: Vec::new(),
+				};
 				vec![PasteStep::Write(packet.into_bytes())]
 			},
-			State::Reading { key, kind, data } => {
+			State::Reading { key, kind, mut data, pending } => {
+				// Only DONE distinguishes an unpadded tail from a split group.
+				if !pending.is_empty() {
+					let Ok(tail) = base64::decode_forgiving(&pending) else {
+						tracing::warn!("invalid base64 at the end of a paste");
+						return Vec::new();
+					};
+					data.extend(tail);
+				}
 				if data.is_empty() {
 					tracing::debug!(key, "the paste was empty");
 					return Vec::new();
@@ -245,6 +264,34 @@ mod tests {
 		"type=read:status=DATA:mime=Lg==:pw=c2VjcmV0;dGV4dC9wbGFpbiBpbWFnZS9wbmcK",
 		"type=read:status=DONE:pw=c2VjcmV0",
 	];
+
+	#[test]
+	fn a_paste_can_split_a_base64_quantum_across_packets() {
+		let mut paste = Paste::new();
+		for packet in ANNOUNCE {
+			paste.feed(packet.as_bytes());
+		}
+		paste.feed(b"type=read:status=OK");
+		for chunk in ["iVBOR", "w0KGgo="] {
+			paste.feed(format!("type=read:status=DATA:mime=aW1hZ2UvcG5n;{chunk}").as_bytes());
+		}
+		assert_eq!(paste.feed(b"type=read:status=DONE"), [PasteStep::Image(Attachment::new(
+			b"\x89PNG\r\n\x1a\n".to_vec(),
+			"image/png".into()
+		))]);
+	}
+
+	#[test]
+	fn a_truncated_paste_drops_its_prefix_and_the_next_accepts_unpadded_text() {
+		let mut paste = Paste::new();
+		for (body, expected) in [("aGVsb", vec![]), ("aGVsbG8", vec![PasteStep::Text("hello".into())])] {
+			paste.feed(b"type=read:status=OK");
+			paste.feed(b"type=read:status=DATA:mime=dGV4dC9wbGFpbg==");
+			paste.feed(b"type=read:status=DONE");
+			paste.feed(format!("type=read:status=DATA:mime=dGV4dC9wbGFpbg==;{body}").as_bytes());
+			assert_eq!(paste.feed(b"type=read:status=DONE"), expected);
+		}
+	}
 
 	#[test]
 	fn a_paste_event_reads_the_image_it_offers() {
