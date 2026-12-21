@@ -62,6 +62,7 @@ versions (`src/changelog.rs`).
 
 ### Fixed
 
+- Tern could crash on startup when restoring a GitHub pull request conversation with an issue reference after non-ASCII punctuation
 - Tern could crash with OpenGL on Wayland, closing all its windows
 - Chats and terminals could stop showing new output until restart while other programs ran outside the window's tabs
 - Remote hosts could reconnect slowly after waking Tern, retry an address they no longer used, or stay on the relay instead of connecting directly

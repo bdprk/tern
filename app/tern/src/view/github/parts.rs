@@ -277,18 +277,27 @@ fn references(text: &str, repo: &Repo) -> Vec<(usize, usize, String)> {
 /// is.
 fn slug_before(text: &str, hash: usize) -> Option<usize> {
 	let head = &text[..hash];
-	let start = head
-		.rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')))
-		.map_or(0, |at| at + 1);
-	let slug = &head[start..];
+	let slug = head
+		.rsplit_once(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')))
+		.map_or(head, |(_, slug)| slug);
 	Repo::parse(slug)
 		.filter(|r| r.to_string() == slug)
-		.map(|_| start)
+		.map(|_| hash - slug.len())
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn references_after_multibyte_separators() {
+		let repo = Repo::new("stencil-hq", "tern");
+		let text = "中".repeat(42) + "：ada/fork#3，#78";
+		assert_eq!(references(&text, &repo), [
+			(129, 139, "https://github.com/ada/fork/issues/3".to_owned()),
+			(142, 145, "https://github.com/stencil-hq/tern/issues/78".to_owned()),
+		]);
+	}
 
 	#[test]
 	fn references_link_as_github_links_them() {
