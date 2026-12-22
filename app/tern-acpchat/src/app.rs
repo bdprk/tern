@@ -43,7 +43,7 @@ use crate::{
 	},
 	paste::Paste,
 	sessions::Index,
-	transcript::Transcript,
+	transcript::{Limits, Transcript},
 	view::{self, Main, dock::Queued},
 };
 
@@ -274,6 +274,8 @@ struct Agent {
 	version:  String,
 	/// What images the agent takes per prompt.
 	images:   ext::ImageLimits,
+	/// The connection's quota capability and latest snapshot.
+	quota:    Quota,
 	/// The install thread's reports.
 	install:  Option<Receiver<Installing>>,
 	/// The setup card's entry.
@@ -282,6 +284,18 @@ struct Agent {
 	last_run: Option<LastRun>,
 	/// The running agent's traffic the open log viewer was last fed up to.
 	log_view: Option<LogView>,
+}
+
+/// The connection's quota capability and the limits from its latest snapshot.
+#[derive(Default)]
+struct Quota {
+	/// Whether `initialize` advertised `agentCapabilities.quota`.
+	supported: bool,
+	/// The limits from the latest `quota/status` or `quota/status_update`.
+	/// While present, they replace the transcript's legacy `_claude/rateLimit`
+	/// limits in the dock. They belong to the connection, so replaying or
+	/// restoring a session's transcript never changes them.
+	limits:    Option<Limits>,
 }
 
 /// Signing in: the ways the agent offers, what a sign-in would send again,
@@ -516,6 +530,17 @@ impl App {
 	/// The agent's name.
 	fn name(&self) -> &str {
 		&self.launch.agent.name
+	}
+
+	/// The limits the dock shows: the connection's quota snapshot, else the
+	/// transcript's legacy `_claude/rateLimit` limits.
+	pub(super) fn limits(&self) -> &Limits {
+		self
+			.agent
+			.quota
+			.limits
+			.as_ref()
+			.unwrap_or(&self.transcript.session.limits)
 	}
 
 	/// What wakes the loop from another thread.

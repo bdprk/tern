@@ -360,6 +360,25 @@ fn a_restart_keeping_programs_never_stops_a_daemon_that_cannot_hand_over() {
 	assert!(requests.is_empty(), "nothing asked of a daemon too old: {requests:?}");
 }
 
+/// A daemon that predates relayed controls never receives the unknown
+/// request.
+#[cfg(unix)]
+#[test]
+fn a_control_line_is_not_sent_to_a_daemon_below_control_level() {
+	let sent = Arc::new(Mutex::new(Vec::new()));
+	let shared = Arc::new_cyclic(|this| {
+		Shared::new(Refusing { sent: Arc::clone(&sent), shared: this.clone() })
+	});
+	shared.welcomed(0, wire::CONTROL_LEVEL - 1, None);
+	let client = Client::from_shared(shared);
+
+	let error = client
+		.control("agents list", Some(Duration::from_millis(50)))
+		.expect_err("the daemon predates control");
+	assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+	assert!(sent.lock().is_empty(), "nothing was sent to the old daemon");
+}
+
 /// On macOS a daemon that hands its programs on is asked to first, and
 /// only an upgrade that may stay in the same process goes in place when
 /// that fails.

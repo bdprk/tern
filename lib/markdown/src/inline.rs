@@ -236,6 +236,251 @@ const fn is_punct(c: char) -> bool {
 	)
 }
 
+/// Inline formatting delimiter managed by [`InlineMarks`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InlineMark {
+	/// `<u>…</u>`.
+	Underline,
+	/// `~~…~~`.
+	Strike,
+	/// `**…**`, falling back to `<strong>…</strong>` when CommonMark
+	/// flanking fails.
+	Bold,
+	/// `*…*`, falling back to `<em>…</em>` when CommonMark flanking fails.
+	Italic,
+}
+
+/// Output syntax for an [`InlineMark`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Syntax {
+	Markdown,
+	Html,
+}
+
+impl InlineMark {
+	/// Opening and closing delimiters for `self` in `syntax`.
+	const fn delims(self, syntax: Syntax) -> (&'static str, &'static str) {
+		match (self, syntax) {
+			(Self::Underline, _) => ("<u>", "</u>"),
+			(Self::Strike, _) => ("~~", "~~"),
+			(Self::Bold, Syntax::Markdown) => ("**", "**"),
+			(Self::Bold, Syntax::Html) => ("<strong>", "</strong>"),
+			(Self::Italic, Syntax::Markdown) => ("*", "*"),
+			(Self::Italic, Syntax::Html) => ("<em>", "</em>"),
+		}
+	}
+
+	const fn is_star_emphasis(self) -> bool {
+		matches!(self, Self::Bold | Self::Italic)
+	}
+}
+
+/// An open delimiter pushed into the output buffer.
+#[derive(Clone, Copy, Debug)]
+struct OpenMark {
+	kind:     InlineMark,
+	open_pos: usize,
+	open_len: usize,
+}
+
+/// A completed `*`/`**` span awaiting the character after its closer so
+/// CommonMark flanking can be checked against the text actually written.
+#[derive(Clone, Copy, Debug)]
+struct ClosedSpan {
+	kind:      InlineMark,
+	open_pos:  usize,
+	open_len:  usize,
+	close_pos: usize,
+	close_len: usize,
+}
+
+/// Tracks open inline formatting delimiters while emitting Markdown and
+/// rewrites `*`/`**` spans to `<em>`/`<strong>` when the surrounding text
+/// actually written to `out` violates CommonMark flanking rules.
+#[derive(Debug, Default)]
+pub struct InlineMarks {
+	open:    Vec<OpenMark>,
+	pending: Vec<ClosedSpan>,
+}
+
+impl InlineMarks {
+	/// Returns `true` when no formatting marks are currently open.
+	pub const fn is_empty(&self) -> bool {
+		self.open.is_empty()
+	}
+
+	/// Closes open marks from the top of the stack until every remaining open
+	/// mark is present in `needed`.
+	pub fn close_unneeded(&mut self, out: &mut String, needed: &[InlineMark]) {
+		let keep = self
+			.open
+			.iter()
+			.take_while(|mark| needed.contains(&mark.kind))
+			.count();
+		while self.open.len() > keep {
+			self.pop_one(out);
+		}
+	}
+
+	/// Opens every mark in `needed` that is not already open.
+	pub fn open_needed(&mut self, out: &mut String, needed: &[InlineMark]) {
+		for &kind in needed {
+			if !self.open.iter().any(|mark| mark.kind == kind) {
+				let open_pos = out.len();
+				let (open_delim, _) = kind.delims(Syntax::Markdown);
+				out.push_str(open_delim);
+				self
+					.open
+					.push(OpenMark { kind, open_pos, open_len: open_delim.len() });
+			}
+		}
+	}
+
+	/// Closes every currently open mark. Call [`Self::settle`] once whatever
+	/// follows the closed marks (or end-of-line) has been written to `out`.
+	pub fn close_all(&mut self, out: &mut String) {
+		while !self.open.is_empty() {
+			self.pop_one(out);
+		}
+	}
+
+	/// Checks every closed `*`/`**` span against the text now present in `out`
+	/// and rewrites spans that fail CommonMark flanking to `<em>`/`<strong>`.
+	pub fn settle(&mut self, out: &mut String) {
+		if self.pending.is_empty() {
+			return;
+		}
+		let mut i = 0;
+		while i < self.pending.len() {
+			let span = self.pending[i];
+			i += 1;
+			let open_end = span.open_pos + span.open_len;
+			let close_end = span.close_pos + span.close_len;
+			if open_end >= span.close_pos || close_end > out.len() {
+				continue;
+			}
+			let before = before_star_run(out, span.open_pos);
+			let Some(first_inner) = after_star_run(&out[..span.close_pos], open_end) else {
+				continue;
+			};
+			let Some(last_inner) = before_star_run(&out[open_end..], span.close_pos - open_end) else {
+				continue;
+			};
+			let after = after_star_run(out, close_end);
+			if is_star_flanking_pair(before, first_inner, last_inner, after) {
+				continue;
+			}
+			let (html_open, html_close) = span.kind.delims(Syntax::Html);
+			// Replace the closer first so `span.open_pos` stays unchanged.
+			out.replace_range(span.close_pos..close_end, html_close);
+			let close_delta = html_close.len() - span.close_len;
+			self.shift_after(i, span.close_pos, close_delta);
+			out.replace_range(span.open_pos..open_end, html_open);
+			let open_delta = html_open.len() - span.open_len;
+			self.shift_after(i, span.open_pos, open_delta);
+		}
+		self.pending.clear();
+	}
+
+	fn pop_one(&mut self, out: &mut String) {
+		let Some(mark) = self.open.pop() else {
+			return;
+		};
+		let close_pos = out.len();
+		let (_, close_delim) = mark.kind.delims(Syntax::Markdown);
+		out.push_str(close_delim);
+		if mark.kind.is_star_emphasis() {
+			self.pending.push(ClosedSpan {
+				kind: mark.kind,
+				open_pos: mark.open_pos,
+				open_len: mark.open_len,
+				close_pos,
+				close_len: close_delim.len(),
+			});
+		}
+	}
+
+	fn shift_after(&mut self, next_pending: usize, edit_pos: usize, delta: usize) {
+		if delta == 0 {
+			return;
+		}
+		for mark in &mut self.open {
+			if mark.open_pos > edit_pos {
+				mark.open_pos += delta;
+			}
+		}
+		for span in &mut self.pending[next_pending..] {
+			if span.open_pos > edit_pos {
+				span.open_pos += delta;
+			}
+			if span.close_pos > edit_pos {
+				span.close_pos += delta;
+			}
+		}
+	}
+}
+
+/// Returns the character immediately before any contiguous unescaped `*`
+/// delimiters ending at `pos` (stopping before an escaped `\*`).
+fn before_star_run(s: &str, mut pos: usize) -> Option<char> {
+	let bytes = s.as_bytes();
+	while pos > 0 && bytes[pos - 1] == b'*' {
+		let mut slashes = 0usize;
+		let mut k = pos - 1;
+		while k > 0 && bytes[k - 1] == b'\\' {
+			slashes += 1;
+			k -= 1;
+		}
+		if slashes % 2 == 1 {
+			break;
+		}
+		pos -= 1;
+	}
+	s[..pos].chars().next_back()
+}
+
+/// Returns the character immediately after any contiguous `*` delimiters
+/// starting at `pos`.
+fn after_star_run(s: &str, mut pos: usize) -> Option<char> {
+	let bytes = s.as_bytes();
+	while pos < bytes.len() && bytes[pos] == b'*' {
+		pos += 1;
+	}
+	s[pos..].chars().next()
+}
+
+/// CommonMark left- and right-flanking check for a `*`/`**` delimiter pair
+/// (mirroring `Parser::delim_run`).
+const fn is_star_flanking_pair(
+	before: Option<char>,
+	first_inner: char,
+	last_inner: char,
+	after: Option<char>,
+) -> bool {
+	let before_space = match before {
+		Some(c) => is_space(c),
+		None => true,
+	};
+	let before_punct = match before {
+		Some(c) => is_punct(c),
+		None => false,
+	};
+	let first_space = is_space(first_inner);
+	let first_punct = is_punct(first_inner);
+	let last_space = is_space(last_inner);
+	let last_punct = is_punct(last_inner);
+	let after_space = match after {
+		Some(c) => is_space(c),
+		None => true,
+	};
+	let after_punct = match after {
+		Some(c) => is_punct(c),
+		None => false,
+	};
+	let left_ok = !first_space && (!first_punct || before_space || before_punct);
+	let right_ok = !last_space && (!last_punct || after_space || after_punct);
+	left_ok && right_ok
+}
 /// A hex color written as 3, 6 or 8 hex digits (no `#`; the 4-digit CSS form
 /// is not a swatch).
 fn hex_color(hex: &str) -> Option<Rgba8> {

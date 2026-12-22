@@ -1039,6 +1039,8 @@ export interface PickerAction {
 export interface PickerProps {
    readonly size?: 'md' | 'lg' | 'screen' | (string & {});
    readonly layout?: 'rows' | 'cards' | 'timeline' | 'tree' | (string & {});
+   /** On phones, `select` leaves activation to a separate action. Needs `picker-tap`. */
+   readonly tap?: 'activate' | 'select' | (string & {});
    /** `aside`: a card of its own beside an anchored `md` sheet, hidden without room (`side` without an anchor). */
    readonly preview?: 'side' | 'below' | 'none' | 'aside' | (string & {});
    readonly title?: Spans;

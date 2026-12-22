@@ -74,6 +74,9 @@ pub struct Pane {
 	pub window:          bool,
 	/// Runs of work fold under one head (Tern's work fold).
 	pub work:            bool,
+	/// A finished run reads as its head and the steps it holds (Tern's
+	/// "Fold finished work").
+	pub finished:        bool,
 	/// The host's caption for the composer.
 	pub caption:         String,
 	/// The directory the host names for the composer bar: its label and
@@ -165,6 +168,7 @@ impl Pane {
 			fold: true,
 			window: true,
 			work: false,
+			finished: false,
 			caption: String::new(),
 			place: (String::new(), String::new()),
 			tags: (String::new(), None),
@@ -319,6 +323,7 @@ impl Pane {
 			split_diffs:       self.split_diffs,
 			tab_width:         self.tab_width,
 			fold_work:         self.work,
+			fold_finished:     self.finished,
 			expand_thoughts:   self.thoughts,
 			thought_lines:     self.thought_lines,
 			wrap_code:         self.wrap,

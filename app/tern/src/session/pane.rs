@@ -939,6 +939,22 @@ pub struct HibernatedMeta {
 	pub tail_screen:      bytes::Bytes,
 	/// Chunks already embedded in the tail screen, in archive order.
 	pub loaded:           Vec<u32>,
+	/// The pane's terminal was rebuilt from this as it came back into sight
+	/// ([`Session::hydrate_hibernated_pane`]); its daemon's own answer may
+	/// still follow.
+	pub rebuilt:          bool,
+}
+
+impl HibernatedMeta {
+	/// Whether a terminal built from `other` shows what one built from this
+	/// does.
+	pub(super) fn shows_as(&self, other: &Self) -> bool {
+		self.snapshot == other.snapshot
+			&& (self.cols, self.rows) == (other.cols, other.rows)
+			&& self.loaded == other.loaded
+			&& self.header == other.header
+			&& self.tail_screen == other.tail_screen
+	}
 }
 
 /// Where a pane works: its directory, the host that reported it, and
@@ -1246,6 +1262,15 @@ impl Pane {
 	/// user. A sleeping pane's does not.
 	pub fn working(&self) -> bool {
 		!self.hibernated && self.state().is_some_and(State::under_way)
+	}
+
+	/// What its program says it is doing while [mid-work](Self::working):
+	/// its current status record's text ([`crate::attention::record_text`]).
+	pub fn activity(&self) -> Option<&str> {
+		if !self.working() {
+			return None;
+		}
+		crate::attention::record_text(self.status()?)
 	}
 
 	/// Whether it works: while the running command reports its status (omp
@@ -1556,7 +1581,7 @@ impl Pane {
 	/// [`OMP_SESSION_VAR`](crate::daemon::OMP_SESSION_VAR)), else the one its
 	/// daemon listed it with ([`Pane::listed_omp_session`]); `None` when
 	/// neither said one.
-	#[cfg(desktop)]
+	#[cfg(native)]
 	pub fn omp_session(&self) -> Option<&str> {
 		if let Some(shell_events::SessionHandle::Omp(file)) = &self.commands.handles.handle {
 			return Some(file.as_str());

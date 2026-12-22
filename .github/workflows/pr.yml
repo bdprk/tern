@@ -72,6 +72,17 @@ jobs:
               fi
               just "$RECIPE"
 
+         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+           if: matrix.recipe == 'fmt-check'
+           with:
+              bun-version: 1.4.5
+
+         - name: Lint the stylesheets and the TypeScript SDK
+           if: matrix.recipe == 'fmt-check'
+           run: |
+              bun install --frozen-lockfile
+              bun run lint
+
          - name: Test
            if: matrix.recipe == 'clippy'
            run: just test

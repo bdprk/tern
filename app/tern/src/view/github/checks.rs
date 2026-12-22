@@ -87,7 +87,8 @@ struct Row {
 	meta: String,
 	/// A status's description.
 	desc: String,
-	/// Its page.
+	/// Its page; with its name, its key (a workflow can list a job once per
+	/// run, each run's job its own page).
 	link: Option<String>,
 }
 
@@ -204,7 +205,7 @@ pub(super) fn sync(app: &mut Tern, id: u64, host: NodeId, repo: &Repo, pull: &mo
 						<span class="ghk-grp-n gh-num">{group.rows.len().to_string()}</span>
 					</h3>
 					<ul class="ghk-list">
-						for row in group.rows, key = row.name.clone() {
+						for row in group.rows, key = (row.name.clone(), row.link.clone()) {
 							<li class="ghk-row">
 								<span class={format!("gh-tone {}", row.tone)} aria-hidden="true"><i:{row.icon}/></span>
 								<div class="ghk-main">

@@ -629,8 +629,9 @@ mod tests {
 			let (_, d) = s.tab().expect("tab").root.layout(crate::layout::FULL);
 			d.iter().map(|d| d.split).collect()
 		};
-		s.set_ratio(splits[0], 0.3, Floor::NONE);
-		s.set_ratio(splits[1], 0.65, Floor::NONE);
+		let tab = s.tab().expect("tab").id;
+		s.set_tab_ratio(tab, splits[0], 0.3, Floor::NONE);
+		s.set_tab_ratio(tab, splits[1], 0.65, Floor::NONE);
 		let before = s.tab().expect("tab").root.clone();
 		assert!(s.float(b, None, None));
 		let tab = s.tab().expect("tab");

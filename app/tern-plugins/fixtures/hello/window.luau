@@ -258,6 +258,33 @@ tern.files.button({
 	end,
 })
 
+tern.git.button({
+	id = "greet",
+	title = "Hello repository",
+	icon = "sparkle",
+	run = function(git, cx)
+		cx:toast("info", "Hello " .. string.match(git.root, "[^/]+$"))
+	end,
+})
+
+tern.git.file_item({
+	id = "greet",
+	title = "Say hello to file",
+	icon = "sparkle",
+	run = function(file, cx)
+		cx:toast("info", "Hello " .. file.path)
+	end,
+})
+
+tern.git.line_item({
+	id = "greet",
+	title = "Say hello to lines",
+	icon = "sparkle",
+	run = function(lines, cx)
+		cx:toast("info", "Hello " .. lines.path, `{lines.side} {lines.from}-{lines.to}`)
+	end,
+})
+
 tern.css("chrome", [[
 #widgetbar .wg-seg[data-plugin="hello"] {
 	background: #f5c542;

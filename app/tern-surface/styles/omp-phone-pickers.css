@@ -1029,7 +1029,6 @@
 	}
 }
 
-
 /* a long press lifts a row's card or a fallback's menu (picker_phone.rs): the row presses in */
 @scope (html.tn-phone) {
 	html.tn-phone .sf-picker.ph :is(.pk-row[data-pk='row']:not(.off), .pg-fb) {
@@ -1065,7 +1064,6 @@
 		opacity: 0;
 	}
 }
-
 
 /* omp's mention bar (`@`, `^`, `#`: `modal: false`, `search: "bar"`; picker.rs `.pk-tap`): no phone
    sheet but the desktop's list and scope bar (omp-pickers.css), docked above the composer as wide as

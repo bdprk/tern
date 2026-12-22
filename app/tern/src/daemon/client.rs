@@ -2305,14 +2305,30 @@ impl Client {
 		self.shared.offer(Offer::Browsers);
 	}
 
-	/// Runs the control-protocol command line `line` in the window showing
-	/// this client's window key (see the [module docs](super#control-relay)),
-	/// as long as it takes; the window's reply line. `tern ctl` calls it.
+	/// Requires a daemon new enough for the requested control relay feature.
 	///
 	/// # Errors
-	/// When the daemon refuses it or the connection drops.
-	pub fn control(&self, line: &str) -> io::Result<String> {
-		match self.ask(|id| Request::Control { id, line: line.to_owned() }, None)? {
+	/// When the daemon predates `level` and needs to restart.
+	pub(super) fn require_control_level(&self, level: u32) -> io::Result<()> {
+		if self.level() >= level {
+			return Ok(());
+		}
+		Err(io::Error::new(
+			io::ErrorKind::Unsupported,
+			stencil_i18n::tr!("daemon.cli.session_predates_control_relay").into_owned(),
+		))
+	}
+
+	/// Runs the control-protocol command line `line` in the window showing
+	/// this client's window key (see the [module docs](super#control-relay)),
+	/// waiting at most `timeout` (`None`: as long as it takes); the reply line.
+	///
+	/// # Errors
+	/// When the daemon predates control lines, refuses this one, does not
+	/// answer in time, or the connection drops.
+	pub fn control(&self, line: &str, timeout: Option<Duration>) -> io::Result<String> {
+		self.require_control_level(wire::CONTROL_LEVEL)?;
+		match self.ask(|id| Request::Control { id, line: line.to_owned() }, timeout)? {
 			Reply::Control { reply, .. } => Ok(reply),
 			_ => Err(unexpected()),
 		}

@@ -17,7 +17,7 @@
 //!   Models | Roles for omp's model hub) or a chip row.
 //! - **Rows.** 52px for one line, 64px for two ([`super::picker`]'s row
 //!   heights): tags and facts move from the label's line and the columns to a
-//!   second line (`div.pk-l2`, [`row`]). A tap applies the row at once
+//!   second line (`div.pk-l2`, [`row`]). By default a tap applies the row
 //!   (`select` then `activate`) and omp closes the sheet when that is what the
 //!   row does. A long press (a secondary press) sends `select` and lifts a
 //!   preview card with the row's facts over a menu of what omp offers for it
@@ -130,49 +130,49 @@ type Pending = (String, String);
 
 /// A picker's phone parts and state ([`super::picker`]'s `PickerState`).
 pub(crate) struct Phone {
-	f:        Frame,
-	grab:     NodeId,
-	seg:      NodeId,
-	think:    NodeId,
-	think_h:  NodeId,
-	stops:    Vec<NodeId>,
-	peek:     NodeId,
-	page:     NodeId,
-	toast:    NodeId,
+	f:              Frame,
+	grab:           NodeId,
+	seg:            NodeId,
+	think:          NodeId,
+	think_h:        NodeId,
+	stops:          Vec<NodeId>,
+	peek:           NodeId,
+	page:           NodeId,
+	toast:          NodeId,
 	/// The agent hub's picker: rows click as on the desktop.
-	hub:      bool,
+	pub(super) hub: bool,
 	/// omp's roles scope is shown.
-	roles:    bool,
+	roles:          bool,
 	/// The model sheet: its footer is the thinking level.
-	models:   bool,
+	models:         bool,
 	/// The program sends the picker's own `level` (its thinking slider, or
 	/// `null` where none applies): the stops stay hidden.
-	leveled:  bool,
+	leveled:        bool,
 	/// The roles of the roles scope by id.
-	role_map: HashMap<String, Role>,
+	role_map:       HashMap<String, Role>,
 	/// Per fact column: the unit a phone fact shows after its value.
-	units:    Vec<String>,
+	units:          Vec<String>,
 	/// What [`render`] last drew from: scopes, actions, current, roles.
-	seen:     HashMap<&'static str, u64>,
+	seen:           HashMap<&'static str, u64>,
 	/// The role whose page is pushed.
-	open:     Option<String>,
+	open:           Option<String>,
 	/// The page drawn: its role's hash and the pending removal.
-	page_key: u64,
+	page_key:       u64,
 	/// The fallback rows on the page.
-	fb_rows:  Vec<NodeId>,
+	fb_rows:        Vec<NodeId>,
 	/// The row a long press lifted (or `None` for the ⋯ menu).
-	peeked:   Option<String>,
+	peeked:         Option<String>,
 	/// The composer's effort node and the session's level ([`fit`]).
-	effort:   Option<effort::Session>,
+	effort:         Option<effort::Session>,
 	/// The stop tapped, until the session's level follows.
-	chosen:   Option<String>,
+	chosen:         Option<String>,
 	/// The stop under a press sliding across the stops.
-	stop_at:  Option<usize>,
-	drag:     Option<Drag>,
-	grip:     Option<Grip>,
-	pending:  Option<Pending>,
+	stop_at:        Option<usize>,
+	drag:           Option<Drag>,
+	grip:           Option<Grip>,
+	pending:        Option<Pending>,
 	/// Alternates the toast's animation so a new one restarts it.
-	flip:     bool,
+	flip:           bool,
 }
 
 // ---------------------------------------------------------------- helpers
@@ -517,6 +517,7 @@ pub(super) fn render(
 	ph: &mut Phone,
 	drawn: &HashMap<&'static str, Value>,
 	leveled: bool,
+	speaks_omp: bool,
 ) {
 	let f = ph.f;
 	ph.leveled = leveled;
@@ -533,14 +534,16 @@ pub(super) fn render(
 	ui.toggle_class(f.root, "ph-lg", root_lg);
 	ui.toggle_class(f.root, "ph-roles", ph.roles);
 
-	// The model sheet: browsing models (not assigning, no strip open).
+	// Only omp moves the model browser's actions to long presses.
+	// Other programs can call their rows "models" without losing the bar.
 	let title = head(drawn, "title").and_then(Value::as_str).unwrap_or("");
 	let sub = head(drawn, "subtitle").map_or_default(|v| text::plain(&Span::parse(v)));
 	let assigning = ["Assigning", "Adding", "Replacing", "New fallback"]
 		.iter()
 		.any(|w| sub.starts_with(w));
 	let strip = drawn.get("strip").is_some_and(|s| !s.is_null());
-	ph.models = noun == "models"
+	ph.models = speaks_omp
+		&& noun == "models"
 		&& !strip
 		&& !assigning
 		&& !title.contains("task")
@@ -1298,35 +1301,19 @@ pub(super) fn fit(
 
 // ---------------------------------------------------------------- input
 
-/// Sends `select {item}` then `activate {item}` (a phone tap).
-fn apply(st: &mut State, id: &str, item: &str) {
-	st.event(json!({ "ev": "select", "id": id, "item": item }));
-	st.event(json!({ "ev": "activate", "id": id, "item": item }));
-}
-
 /// Selects `item` and runs omp's action `act` on it.
 fn act_on(st: &mut State, id: &str, item: &str, act: &str) {
 	st.event(json!({ "ev": "select", "id": id, "item": item }));
 	st.event(json!({ "ev": "action", "id": id, "act": act }));
 }
 
-/// A tap on row `item` (`off`: disabled) of picker `id`; false when the
-/// desktop's row click should run (the agent hub's pickers, disabled rows).
-pub(super) fn tap(st: &mut State, ui: &mut Document, id: &str, item: &str, off: bool) -> bool {
-	let Some((ph, _)) = picker::phone_of(st, id) else {
-		return false;
-	};
-	if ph.hub || off {
+/// A role opens its own page instead of activating the row.
+pub(super) fn open_role(ui: &mut Document, ph: &mut Phone, item: &str) -> bool {
+	if !ph.roles || !ph.role_map.contains_key(item) {
 		return false;
 	}
-	if ph.roles && ph.role_map.contains_key(item) {
-		ph.open = Some(item.to_owned());
-		draw_page(ui, ph);
-		st.event(json!({ "ev": "select", "id": id, "item": item }));
-		return true;
-	}
-	apply(st, id, item);
-	st.out.push(Output::Haptic(Haptic::Selection));
+	ph.open = Some(item.to_owned());
+	draw_page(ui, ph);
 	true
 }
 

@@ -107,6 +107,7 @@ from ._types import (
     PickerState,
     PickerStrip,
     PickerTab,
+    PickerTap,
     PickerWindow,
     PrefsEditing,
     PrefsPage,
@@ -754,6 +755,7 @@ def picker(
     *children: Node | None,
     size: PickerSize | None = None,
     layout: PickerLayout | None = None,
+    tap: PickerTap | None = None,
     preview: PickerPreview | None = None,
     title: Text | None = None,
     subtitle: Text | None = None,
@@ -787,9 +789,10 @@ def picker(
 ) -> Node:
     """A searchable picker sheet; children are its preview pane's content.
     `window` places `order` in a longer list (terminal feature `window`;
-    `on_range` asks for the entries it lacks)."""
+    `on_range` asks for the entries it lacks). On phones `tap="select"`
+    leaves activation to a separate action (terminal feature `picker-tap`)."""
     own: dict[str, Json] = {
-        "size": size, "layout": layout, "preview": preview, "title": title, "subtitle": subtitle,
+        "size": size, "layout": layout, "tap": tap, "preview": preview, "title": title, "subtitle": subtitle,
         "icon": icon, "query": query, "cursor": cursor, "placeholder": placeholder, "noun": noun,
         "focus": focus, "state": state, "message": message, "empty": empty, "total": total,
         "items": items, "itemsAdd": items_add, "itemsDel": items_del, "order": order, "window": window,

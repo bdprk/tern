@@ -11347,6 +11347,12 @@ vi = "Liệt kê tác nhân"
 zh-Hans = "列出智能体"
 zh-Hant = "列出智慧代理"
 
+[view_tools_agents.stop_agents]
+en = "{count, plural, one {Stop agent} other {Stop agents}}"
+
+[view_tools_agents.stop_all_agents]
+en = "Stop all agents"
+
 [view_tools_agents.review]
 en = "Review"
 ar = "مراجعة"

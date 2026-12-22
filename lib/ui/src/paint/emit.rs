@@ -2528,6 +2528,14 @@ fn measure_flow(doc: &Document, plan: &Plan, node: NodeId, n: &Node) -> Option<[
 	if let Some(ink) = ink {
 		out = unite(out, [ink.y, ink.bottom()]);
 	}
+	// Neither scroll nor the content clip applies to the box's own ink.
+	if n.children.is_empty() && l.inline.is_none() && l.anonymous.is_empty() {
+		return Some(if out[0].is_nan() || out[1].is_nan() {
+			[f32::NEG_INFINITY, f32::INFINITY]
+		} else {
+			out
+		});
+	}
 	// What paints under the box's own overflow clip: inline and `svg`
 	// content and in-flow descendants.
 	let scroll = n.painted_scroll(doc.scale)[1];
@@ -2543,7 +2551,7 @@ fn measure_flow(doc: &Document, plan: &Plan, node: NodeId, n: &Node) -> Option<[
 		// known here: only its clip bounds it.
 		content = [f32::NEG_INFINITY, f32::INFINITY];
 	}
-	if !svg && !members(doc, plan, node, doc.children(node), scroll, &mut content) {
+	if !svg && !members(doc, plan, node, &n.children, scroll, &mut content) {
 		return None;
 	}
 	let field = n.tag().is_some_and(crate::Tag::is_text_field);

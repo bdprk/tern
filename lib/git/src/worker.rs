@@ -73,6 +73,11 @@ pub enum Job {
 	/// One file whole at its request's new side, with the versions its
 	/// changes show against (`diff::whole`).
 	File(DiffRequest),
+	/// One file's both sides whole, for a diff drawn from them (a rendered
+	/// Markdown diff): [`Job::File`], but a new side the file is missing
+	/// from reads as empty (`diff::whole_sides`); answered by
+	/// [`Event::WholeSides`].
+	WholeSides(DiffRequest),
 	/// The commits that touched a file.
 	FileHistory {
 		/// Path.
@@ -156,6 +161,8 @@ pub enum Event {
 	Peek(Peeked),
 	/// A file's content.
 	File(Box<FileDoc>),
+	/// A file's both sides whole ([`Job::WholeSides`]).
+	WholeSides(Box<FileDoc>),
 	/// A file's history.
 	FileHistory {
 		/// The file.

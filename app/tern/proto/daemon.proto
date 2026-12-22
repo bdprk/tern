@@ -1197,6 +1197,8 @@ message ClientInfo {
   // The window key it shows or scripts (empty: the first window), what
   // `--window` takes; unset from daemons before it was told.
   optional string window = 5;
+  // Whether the connection can take relayed control lines at inspection.
+  bool controls = 6;
 }
 
 // One pane in an inspection.

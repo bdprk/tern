@@ -484,8 +484,8 @@ pub struct TernPrefsModel {
 	/// The Appearance › Import theme field's source.
 	#[cfg(desktop)]
 	pub(super) theme_import_source: String,
-	/// Plugin key bindings `(chord, command)`.
-	pub(super) plugin_binds: Vec<(String, String)>,
+	/// Plugin shortcuts and command scopes.
+	pub(super) plugin_keys: crate::plugins::PluginKeys,
 	/// Registered commands, including those unavailable in the current pane.
 	pub(super) plugin_commands: keyboard::PluginCommands,
 	/// Whether Live Activity push is offered.
@@ -880,6 +880,7 @@ impl PrefsModel for TernPrefsModel {
 				|| cloud
 				|| delay(old) != delay(&next)
 				|| old.lsp.enabled != next.lsp.enabled
+				|| old.files.math_input != next.files.math_input
 				|| old.hibernate.enabled != next.hibernate.enabled
 				|| old.renderer != next.renderer;
 			app.session.settings = next;
@@ -1170,7 +1171,7 @@ fn sync_from_app(app: &mut Tern, force_git: bool) {
 			.iter()
 			.map(|cmd| (Rc::from(cmd.action.as_str()), cmd.clone()))
 			.collect();
-		m.plugin_binds = app.plugins.binds().to_vec();
+		m.plugin_keys = app.plugins.keys().clone();
 	}
 	#[cfg(desktop)]
 	{

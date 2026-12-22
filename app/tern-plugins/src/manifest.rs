@@ -475,6 +475,9 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
 			relative("locales", locales)?;
 		}
 		for cap in &ui.capabilities {
+			if crate::replica::cap::window_only(cap) {
+				return Err(format!("ui.{name}: capability {cap:?} is window-only"));
+			}
 			if !crate::replica::cap::known(cap) && !EMBEDS.contains(&cap.as_str()) {
 				return Err(format!("ui.{name}: unknown capability {cap:?}"));
 			}
@@ -1085,6 +1088,14 @@ description = "Une grappe"
 		rejects(
 			&format!("{base}[ui.main]\nentry = \"u.luau\"\ncapabilities = [\"fs.root\"]\n"),
 			"unknown capability",
+		);
+		rejects(
+			&format!("{base}[ui.main]\nentry = \"u.luau\"\ncapabilities = [\"tools\"]\n"),
+			"window-only",
+		);
+		rejects(
+			&format!("{base}[ui.main]\nentry = \"u.luau\"\nslot = \"overlay.panel\"\n"),
+			"not a pane's",
 		);
 		rejects(&format!("{base}[ui.Main]\nentry = \"u.luau\"\n"), "invalid UI entry name");
 		rejects(&format!("{base}[ui.main]\nentry = \"../u.luau\"\n"), "relative path");

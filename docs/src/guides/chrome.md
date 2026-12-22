@@ -312,6 +312,34 @@ tern.files.button({
 </header>
 ```
 
+## Git block buttons and menu items
+
+`tern.git.button` adds a button to the git blocks' toolbar,
+`tern.git.file_item` an item to a changed file's context menu and
+`tern.git.line_item` one to the menu of picked diff lines, all after Tern's
+own. The handler gets the repository, the file and the lines' side and range,
+and a `cx`. See [Window API](../reference/api-window.md#terngit).
+
+```lua
+tern.git.file_item({
+	id = "log",
+	title = "Copy log command",
+	icon = "history",
+	run = function(file, cx)
+		cx:copy("git log --follow -- " .. file.path)
+	end,
+})
+```
+
+```html
+<div class="gb-tools">
+	<!-- the toolbar's own tools -->
+	<div class="gb-grp gb-plugins">
+		<button class="icon-btn gb-tb gb-plugin" data-plugin="ID" data-id="BUTTON" title="TITLE">ICON</button>
+	</div>
+</div>
+```
+
 ## Program icons
 
 Each tab shows an icon per pane for the program it runs: an app tile on
@@ -417,6 +445,7 @@ errors` with the sheet's name.
 | A plugin's widgets | `#widgetbar .wg[data-plugin='<id>']`, one with `[data-widget='<id>/<widget>']`, with `[data-style='…']`, `[data-tone='…']` and `.on` ([Widgets](#widgets)) |
 | A plugin's status segments | `#widgetbar .wg-seg[data-plugin='<id>']`, with `[data-tone='…']` and `.on` |
 | A plugin's Files pane buttons | `.ft-head .ft-plugin[data-plugin='<id>']`, one with `[data-id='<button>']` |
+| A plugin's git toolbar buttons | `.gb-tools .gb-plugin[data-plugin='<id>']`, one with `[data-id='<button>']` |
 | A pane's program icon on tabs, pane rows and parked cards | `.tn-dk-c` (an app tile) and `.tn-face` (a flat symbol), with `[data-program='<key>']` ([Program icons](#program-icons)), `[data-icon='<name>']` when one was chosen, `[data-pane='<id>']` and `[data-st='waiting'\|'failed'\|'working'\|'done'\|'bell']` |
 | A plugin block's regions | `.sf-main[data-surface='plugin.<plugin>.<block>']`, likewise `.sf-dock` and `.sf-layer` |
 | Nodes of a block or lens view | `.sf-<kind>` (`.sf-table`, `.sf-badge`, `.sf-card`, …); `[data-role='…']` from a node's `role` prop |

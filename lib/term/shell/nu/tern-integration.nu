@@ -276,6 +276,19 @@ do --env {
 					[]
 				}
 			}
+			"jj" => {
+				let valued = [-R --repository --at-op --at-operation --config --config-file --color]
+				while ($w | is-not-empty) and ($w.0 starts-with "-") {
+					if $w.0 == "--" {
+						$w = ($w | skip 1)
+						break
+					}
+					if ($w.0 in $valued) { $w = ($w | skip 1) }
+					$w = ($w | skip 1)
+				}
+				let verb = ($w | get 0? | default "")
+				if $verb in [st status log diff] { [{name: JJ_PAGER, value: cat}] } else { [] }
+			}
 			"docker" => {
 				let first = ($w | get 0? | default "")
 				let second = ($w | get 1? | default "")

@@ -76,9 +76,7 @@
 //! document clock ([`Plays`], [`pump`]), whichever pane has focus by then,
 //! so a recorded turn streams in while the script moves elsewhere.
 
-#[cfg(native)]
-use std::rc::Rc;
-use std::{collections::VecDeque, fmt, path::PathBuf, str::FromStr, sync::Arc};
+use std::{cell::Cell, collections::VecDeque, fmt, path::PathBuf, rc::Rc, str::FromStr, sync::Arc};
 
 use serde_json::{Value, json};
 #[cfg(native)]
@@ -188,6 +186,26 @@ pub struct Views {
 	/// The revision of the pane's notes ([`crate::session::PaneNotes`]) the
 	/// views draw; `None` once a view mounts without them.
 	notes_rev:     Option<u64>,
+	/// Whether the pane has the keys ([`Views::follow_keys`]).
+	keys:          Rc<Cell<Keys>>,
+}
+
+/// Whether a pane has the keys ([`PaneCx::focused`]).
+#[derive(Clone, Copy, Debug, Default)]
+struct Keys {
+	/// At the last sync.
+	synced: bool,
+	/// In the frame last laid out.
+	drawn:  bool,
+}
+
+impl Keys {
+	/// Whether the composer still stays open: the pane lost the keys in the
+	/// frame at hand. The pane that got them opens its own composer in it, so
+	/// a frame restyles one of them, and the two still glide as one.
+	const fn hold_fold(self) -> bool {
+		self.drawn && !self.synced
+	}
 }
 
 /// How many of the events sent to a pane's program [`Views`] keeps for
@@ -243,6 +261,8 @@ struct Look {
 	pub tab_width:         u8,
 	/// Runs of tool calls and thoughts fold under one head.
 	pub fold_work:         bool,
+	/// A finished run of work reads as its head and its tools' icons.
+	pub fold_finished:     bool,
 	/// omp's thoughts stay open without their heads.
 	pub expand_thoughts:   bool,
 	/// Lines a folded thinking step shows before it is cut off.
@@ -324,6 +344,7 @@ impl Look {
 			split_diffs: app.session.settings.surface_diffs == DiffLayout::Split,
 			tab_width: app.session.settings.surface_tab_width,
 			fold_work: app.session.settings.surface_fold_work,
+			fold_finished: app.session.settings.surface_fold_finished,
 			expand_thoughts: !app.session.settings.surface_fold_thinking,
 			thought_lines: app.session.settings.surface_thought_lines,
 			wrap_code: app.session.settings.surface_wrap,
@@ -941,12 +962,14 @@ pub(super) fn caption<'a>(pane: &crate::session::Pane, label: &'a str) -> Captio
 	Caption { title, glyph, state }
 }
 
-/// What a view of `surfaces` in pane `pane` syncs and fits with.
+/// What a view of `surfaces` in pane `pane` syncs and fits with, its composer
+/// still open while its fold is `held` ([`Keys::hold_fold`]).
 fn env<'a>(
 	surfaces: &'a stencil_term::Surfaces,
 	window: &'a Cx,
 	pane: &'a PaneCx<'a>,
 	(cell, advance): (Size, f32),
+	held: bool,
 	now: f64,
 ) -> Env<'a> {
 	let cx = &window.look;
@@ -965,6 +988,7 @@ fn env<'a>(
 		split_diffs: cx.split_diffs,
 		tab_width: cx.tab_width,
 		fold_work: cx.fold_work,
+		fold_finished: cx.fold_finished,
 		expand_thoughts: cx.expand_thoughts,
 		thought_lines: cx.thought_lines,
 		wrap_code: cx.wrap_code,
@@ -974,7 +998,7 @@ fn env<'a>(
 		settings_window: cx.settings_window,
 		focused: pane.focused,
 		// Summon's card is its chat: it never folds it into a pill.
-		fold_unfocused: cx.fold_unfocused && !cx.compact,
+		fold_unfocused: cx.fold_unfocused && !cx.compact && !held,
 		window_focused: cx.window_focused,
 		phone: cx.phone,
 		compact: cx.compact,
@@ -1014,6 +1038,28 @@ fn env<'a>(
 }
 
 impl Views {
+	/// Notes whether the pane has the keys, for the frame at hand and, once
+	/// that is laid out under `owner`, for the next one, which a fold held
+	/// till then ([`Keys::hold_fold`]) needs. Out of sight nothing is held.
+	fn follow_keys(&self, ui: &mut Document, owner: NodeId, cx: &Cx, pane: &PaneCx<'_>) {
+		let synced = pane.focused;
+		if self.keys.get().synced == synced {
+			return;
+		}
+		let shown = cx.look.hidden.is_none() && ui.contains(owner);
+		self
+			.keys
+			.update(|keys| Keys { synced, drawn: if shown { keys.drawn } else { synced } });
+		if shown {
+			let keys = Rc::clone(&self.keys);
+			ui.after_layout(owner, move |ui| {
+				keys.update(|keys| Keys { drawn: keys.synced, ..keys });
+				let now = ui.now;
+				ui.wake_at(now);
+			});
+		}
+	}
+
 	/// Mounts views for new surfaces, drops those of gone ones and diffs
 	/// every view with its document ([`View::sync`]); true when any DOM
 	/// changed.
@@ -1074,6 +1120,8 @@ impl Views {
 		}
 		grid.set_cover(ui, self.cover());
 		let cell = cell(grid, screen);
+		self.follow_keys(ui, grid.root(), cx, pane);
+		let held = self.keys.get().hold_fold();
 		let mut environment = None;
 		let tail = surfaces
 			.iter()
@@ -1147,7 +1195,8 @@ impl Views {
 			let host = m.view.main_region();
 			let pending = cx.stage_tick.is_none() || m.view.sync_pending();
 			let mut apply = |ui: &mut Document, _: NodeId| {
-				let env = environment.get_or_insert_with(|| env(surfaces, cx, pane, cell, ui.now));
+				let env =
+					environment.get_or_insert_with(|| env(surfaces, cx, pane, cell, held, ui.now));
 				let drawn = m.view.sync(ui, surface, env);
 				m.remark |= drawn;
 				changed |= drawn;
@@ -1158,7 +1207,7 @@ impl Views {
 					cx.stage_tick,
 					ui.now,
 					cx.inputs(pane.id),
-					(pane.focused, pane.place.is_some(), pane.run_code, pane.attach),
+					(pane.focused, held, pane.place.is_some(), pane.run_code, pane.attach),
 					cell,
 					screen.version(),
 					surfaces.blob_version(),
@@ -1251,6 +1300,7 @@ impl Views {
 		let screen = term.screen();
 		let surfaces = screen.surfaces();
 		let cell = cell(grid, screen);
+		let held = self.keys.get().hold_fold();
 		let mut marked = false;
 		let mut environment = None;
 		// Back in sight since the program heard the pane went: a window the
@@ -1266,7 +1316,8 @@ impl Views {
 				grid.block_view(m.key)
 			};
 			if !moved || measured != m.fitted {
-				let env = environment.get_or_insert_with(|| env(surfaces, cx, pane, cell, ui.now));
+				let env =
+					environment.get_or_insert_with(|| env(surfaces, cx, pane, cell, held, ui.now));
 				if back {
 					m.view.returned();
 				}
@@ -2736,7 +2787,7 @@ pub fn sync_copies(
 		let Some(surface) = surfaces.get(m.key).filter(|_| !m.under) else {
 			continue;
 		};
-		let env = env(surfaces, cx, pane, cell, ui.now);
+		let env = env(surfaces, cx, pane, cell, views.keys.get().hold_fold(), ui.now);
 		for (_, copy) in &mut m.copies {
 			if copy.sync(ui, surface, &env) {
 				let now = ui.now;
@@ -3678,13 +3729,12 @@ pub fn find_hits(term: &Terminal, views: &Views, query: &Query) -> Vec<NodeHit> 
 	hits
 }
 
-/// Whether a node of one of `term`'s surfaces (their documents and lens
-/// blocks' native views) holds `text` in its own text.
+/// Whether a surface's main content, dock or native lens view holds `text`.
 #[cfg(native)]
 pub fn shows(term: &Terminal, text: &str) -> bool {
 	term.screen().surfaces().iter().any(|surface| {
 		let doc = surface.doc();
-		let mut stack: Vec<_> = ["main", "native"]
+		let mut stack: Vec<_> = ["main", "native", "dock"]
 			.into_iter()
 			.filter_map(|id| doc.get(id))
 			.collect();
@@ -3850,7 +3900,7 @@ impl Play {
 		let Some(pane) = listener(app)? else {
 			return Ok(Settle::Retry(listening));
 		};
-		if app.plays.playing.iter().any(|p| p.pane == pane) {
+		if app.plays.in_pane(pane) {
 			return Err(CommandError::Failed(String::from(
 				"a paced recording is still playing in the focused pane",
 			)));
@@ -3877,6 +3927,19 @@ pub struct Plays {
 	playing: Vec<Paced>,
 	/// When the pending [`pump`] timer fires (document ms).
 	wake:    Option<f64>,
+}
+
+#[cfg(native)]
+impl Plays {
+	/// Whether any pane still has frames due on the document clock.
+	pub(super) fn any(&self) -> bool {
+		!self.playing.is_empty()
+	}
+
+	/// Whether the pane still has frames due on the document clock.
+	pub(super) fn in_pane(&self, pane: u64) -> bool {
+		self.playing.iter().any(|p| p.pane == pane)
+	}
 }
 
 /// A recording playing at its pace ([`Plays`]).

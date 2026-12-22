@@ -1109,6 +1109,8 @@ impl<M> Picker<M> {
 		size(PickerSize) = "size";
 		/// The row template.
 		layout(PickerLayout) = "layout";
+		/// Phone row behavior. Check the `picker-tap` feature before relying on it.
+		tap(PickerTap) = "tap";
 		/// Where the preview sits.
 		preview(PickerPreview) = "preview";
 		/// The heading.

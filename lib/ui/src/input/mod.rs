@@ -947,6 +947,12 @@ pub trait SelectionSerializer {
 	/// item's marker (a list styled `list-style: none` drawing its own), so
 	/// it heads the item's line like a `::marker`.
 	fn before_is_marker(&self, doc: &Document, before: NodeId) -> bool;
+
+	/// Whether element `node` copies as one line: the text of the boxes it
+	/// lays out side by side (a flex row's items) joins with no line break.
+	fn one_line(&self, _doc: &Document, _node: NodeId) -> bool {
+		false
+	}
 }
 
 /// What a selection inside an element copies in place of the text drawn

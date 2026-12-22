@@ -80,6 +80,7 @@ pub mod csd;
 #[cfg(native)]
 pub mod daemon;
 pub mod deck;
+pub mod diff;
 pub mod disasm;
 pub mod dock;
 pub mod draft;
@@ -97,6 +98,7 @@ pub mod filesworld;
 pub mod fileworld;
 pub mod find;
 pub mod fixture;
+pub mod focus_follow;
 pub mod framing;
 pub mod git;
 pub mod github;
@@ -745,9 +747,9 @@ pub struct ViewWakes {
 	/// screens: they re-render once in the next frame's tick, however many
 	/// wakes delivered output before it.
 	pub screens_stale: bool,
-	/// When the timer re-polling for the plugins' next timer fires
-	/// ([`Self::wake_for_plugins`]).
-	pub plugin_wake:   Option<Instant>,
+	/// Document time (ms) the timer re-polling for the plugins' next timer
+	/// fires at ([`Self::wake_for_plugins`]).
+	pub plugin_wake:   Option<f64>,
 	/// App time (ms) of the frame asked for the host halves' next timer on a
 	/// headless session's clock ([`Self::tick_plugin_clock`]).
 	#[cfg(desktop)]
@@ -984,6 +986,7 @@ impl Tern {
 		complete::mount(&mut app);
 		crumbs::mount(&mut app);
 		panedrag::mount(&mut app);
+		focus_follow::mount(&mut app);
 		theme_picker::mount(&mut app);
 		hud::mount(&mut app);
 		banners::mount(&mut app);
@@ -1323,19 +1326,23 @@ impl Tern {
 
 	/// Schedules a poll for when the plugins' earliest timer is due (one
 	/// timer at a time, moved earlier when a sooner one appears).
-	fn wake_for_plugins(&mut self, due: Instant) {
+	pub(crate) fn wake_for_plugins(&mut self, due: Instant) {
 		let root = self.ui.root();
+		let ms = due.saturating_duration_since(Instant::now()).as_secs_f64() * 1000.0 + 1.0;
+		// In the debounce's own time: `due` is the real moment a virtual
+		// deadline is that many milliseconds from, so deadlines computed at
+		// different real moments only compare there.
+		let at = self.ui.now + ms;
 		// Even an overdue timer is still pending until its deferred poll
 		// runs. Service wakes must not each queue another one.
-		if self.wakes.plugin_wake.is_some_and(|at| at <= due) {
+		if self.wakes.plugin_wake.is_some_and(|armed| armed <= at) {
 			return;
 		}
-		self.wakes.plugin_wake = Some(due);
-		let ms = due.saturating_duration_since(Instant::now()).as_secs_f64() * 1000.0 + 1.0;
+		self.wakes.plugin_wake = Some(at);
 		self.ui.debounce(root, ms, move |doc| {
 			defer_tracked(doc, move |app| {
 				// A service might have replaced this wake since it fired.
-				if app.wakes.plugin_wake == Some(due) {
+				if app.wakes.plugin_wake == Some(at) {
 					app.wakes.plugin_wake = None;
 					services::plugin_events(app);
 				}

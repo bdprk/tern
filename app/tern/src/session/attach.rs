@@ -1163,11 +1163,10 @@ impl Session {
 		}
 	}
 
+	/// Takes a ready welcome without waiting. A Wayland window needs its
+	/// geometry before showing; programs still wait for [`Session::set_wake`].
 	#[cfg(native)]
-	fn poll_attach(&mut self) -> bool {
-		if !self.wakes.ready {
-			return false;
-		}
+	pub(crate) fn poll_attach(&mut self) -> bool {
 		let Some(result) = self.attached.connecting.as_ref().and_then(Dial::take) else {
 			return false;
 		};
@@ -2552,7 +2551,8 @@ impl Session {
 	/// anything changed.
 	pub(super) fn apply_daemon(&mut self) -> bool {
 		#[cfg(native)]
-		let mut changed = self.poll_attach() | self.poll_restart() | self.poll_redial();
+		let mut changed =
+			(self.wakes.ready && self.poll_attach()) | self.poll_restart() | self.poll_redial();
 		#[cfg(wasm)]
 		let mut changed = self.poll_redial();
 		let ids: Vec<HostId> = self
@@ -3182,7 +3182,16 @@ impl Session {
 						header,
 						tail_screen,
 						loaded: loaded_chunks,
+						rebuilt: false,
 					};
+					// Coming into sight rebuilt the terminal before this answer
+					// to its sync came. Showing the same, it stays, with its
+					// views and their elements.
+					let current = p.term.is_some()
+						&& p
+							.hibernate_meta
+							.as_ref()
+							.is_some_and(|held| held.rebuilt && held.shows_as(&meta));
 					p.instance = instance;
 					p.cold_search = None;
 					p.hibernated = true;
@@ -3203,7 +3212,9 @@ impl Session {
 					meta.title.clone_into(&mut p.title);
 					p.ended = None;
 					p.hibernate_meta = Some(meta);
-					if on_screen {
+					if on_screen && current {
+						seed(p);
+					} else if on_screen {
 						let queue = p.wake_queue().clone();
 						let meta = p.hibernate_meta.as_ref().expect("set above");
 						p.term = Some(hibernated_terminal(
@@ -4217,7 +4228,8 @@ impl Session {
 			return;
 		}
 		let queue = pane.wake_queue().clone();
-		let meta = pane.hibernate_meta.as_ref().expect("checked above");
+		let meta = pane.hibernate_meta.as_mut().expect("checked above");
+		meta.rebuilt = true;
 		pane.term =
 			Some(hibernated_terminal(native(id), meta, &client, (*config).clone(), surfaces, &queue));
 		seed(pane);

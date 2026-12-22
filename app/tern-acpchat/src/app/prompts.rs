@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
 	composer::Attachment,
-	model::{Entry, Tone, User},
+	model::{self, Entry, Tone, User},
 	osc, prompt,
 	transcript::{End, now_ms},
 	view::dock::{Delivery, Queued},
@@ -29,6 +29,7 @@ pub(super) struct Steer {
 	pub(super) prompt: Queued,
 	/// The images the agent got, for its user card.
 	pub(super) images: Vec<Option<String>>,
+	pub(super) media:  Vec<model::Attachment>,
 	/// How many prompts ahead of the follow-ups were queued before it.
 	pub(super) before: usize,
 }
@@ -79,6 +80,8 @@ pub(super) enum Lane {
 pub(super) struct Gate {
 	/// A session exists.
 	pub(super) session:  bool,
+	/// A model, thinking level, mode or option the chat set is unanswered.
+	pub(super) settling: bool,
 	/// A turn runs.
 	pub(super) turn:     bool,
 	/// The running turn is being cancelled.
@@ -95,15 +98,20 @@ pub(super) struct Gate {
 impl Gate {
 	/// Where a submission `delivery` asks for goes. Nothing overtakes an
 	/// unanswered steer: while one is out, and while there is no session,
-	/// submissions queue. A running turn takes one that interrupts as a
-	/// steer when the agent supports them, else stops for it; a follow-up,
-	/// and anything while the turn is already stopping, waits for it to end.
+	/// submissions queue. A new turn waits for the settings the chat set to
+	/// land. A running turn takes one that interrupts as a steer when the
+	/// agent supports them, else stops for it; a follow-up, and anything
+	/// while the turn is already stopping, waits for it to end.
 	pub(super) const fn lane(self, delivery: Delivery) -> Lane {
 		if !self.session || self.steering {
 			return Lane::Queue;
 		}
 		if !self.turn {
-			return Lane::Prompt;
+			return if self.settling {
+				Lane::Queue
+			} else {
+				Lane::Prompt
+			};
 		}
 		if self.stopping || matches!(delivery, Delivery::FollowUp) {
 			Lane::Queue
@@ -114,10 +122,11 @@ impl Gate {
 		}
 	}
 
-	/// Whether a queued prompt may go: a session exists, no turn runs, no
-	/// steer is unanswered and no sign-in is owed.
+	/// Whether a queued prompt may go: a session exists, the settings the
+	/// chat set landed, no turn runs, no steer is unanswered and no sign-in
+	/// is owed.
 	pub(super) const fn drains(self) -> bool {
-		self.session && !self.turn && !self.steering && !self.owed
+		self.session && !self.settling && !self.turn && !self.steering && !self.owed
 	}
 }
 
@@ -313,6 +322,7 @@ impl App {
 			// A promptly edited message must not reach the old session while
 			// its replacement is still opening.
 			session:  self.session.id.is_some() && !self.opening_session(),
+			settling: self.settling(),
 			turn:     self.prompts.turn.is_some(),
 			stopping: self.prompts.turn.as_ref().is_some_and(|t| t.stopping),
 			steering: self.prompts.steering.is_some(),
@@ -385,7 +395,8 @@ impl App {
 		}
 		let request = ext::SteerRequest::new(session, built.blocks);
 		let before = ahead(&self.prompts.queue);
-		self.prompts.steering = Some(Steer { prompt, images: built.images, before });
+		self.prompts.steering =
+			Some(Steer { prompt, images: built.images, media: built.media, before });
 		self.request(ext::STEERING, &request, Pending::Steer);
 	}
 
@@ -399,9 +410,10 @@ impl App {
 		if built.blocks.is_empty() {
 			return;
 		}
-		self
-			.transcript
-			.steer_user(User::live(prompt.text, built.images, now_ms()));
+		self.transcript.steer_user(User {
+			attachments: built.media,
+			..User::live(prompt.text, built.images, now_ms())
+		});
 		let request = acp::PromptRequest::new(session, built.blocks);
 		self.request(acp::AGENT_METHOD_NAMES.session_prompt, &request, Pending::Prompt(None));
 	}
@@ -415,9 +427,10 @@ impl App {
 			return;
 		};
 		if taken(outcome) {
-			self
-				.transcript
-				.steer_user(User::live(steer.prompt.text, steer.images, now_ms()));
+			self.transcript.steer_user(User {
+				attachments: steer.media,
+				..User::live(steer.prompt.text, steer.images, now_ms())
+			});
 		} else {
 			steer.requeue(&mut self.prompts.queue);
 		}
@@ -436,9 +449,10 @@ impl App {
 		if let Some(history) = self.transcript.rewind_context() {
 			built.blocks.insert(0, history);
 		}
-		self
-			.transcript
-			.submit_user(User::live(prompt.text.clone(), built.images, now_ms()));
+		self.transcript.submit_user(User {
+			attachments: built.media,
+			..User::live(prompt.text.clone(), built.images, now_ms())
+		});
 		let request = acp::PromptRequest::new(session, built.blocks);
 		self.request(
 			acp::AGENT_METHOD_NAMES.session_prompt,

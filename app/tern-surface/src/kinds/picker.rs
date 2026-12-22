@@ -81,8 +81,8 @@
 //! a grabber first in `pk-sheet`, rows at touch heights, a tap applies),
 //! but for the mention bar (`modal: false`, `search: "bar"`: omp's `@`, `^`
 //! and `#`), which keeps the desktop's bar and list docked above the
-//! composer at touch sizes (`.pk-tap`, [`Density::Tap`]): a row tap
-//! applies, the draft stays whole in the composer.
+//! composer at touch sizes (`.pk-tap`, [`Density::Tap`]). Either can set
+//! `tap: "select"` to leave activation to an explicit action.
 
 use std::{
 	hash::{Hash, Hasher},
@@ -913,7 +913,7 @@ struct PickerState {
 	/// A placeholder's height (CSS px): the first loaded item's, else an
 	/// item's without a detail line.
 	pend_h:       f32,
-	/// The span of entries last asked for (`range`).
+	/// The last `range` request, until the program supplies all its rows.
 	asked:        Option<Range<usize>>,
 	hits:         HashMap<String, Vec<(usize, usize)>>,
 	columns:      Vec<Column>,
@@ -1022,6 +1022,8 @@ struct PickerState {
 	/// A mention bar on a phone (`.pk-tap`, [`touch_bar`]): the desktop's
 	/// bar and list at touch sizes, a row tap applies.
 	tap:          bool,
+	/// A phone row tap only selects, even on repeated taps.
+	select_only:  bool,
 	/// The level slider docked above the action bar, once mounted.
 	level:        Option<picker_level::Level>,
 	/// The sheet rises from the composer (`anchor: "composer"` or
@@ -1412,7 +1414,7 @@ impl PickerState {
 	}
 
 	/// Asks the program for the mounted entries (`range`) when they include
-	/// placeholders, unless it asked for that span last.
+	/// placeholders, unless that request is still outstanding.
 	fn ask(&mut self, st: &mut State) {
 		if !self.windowed {
 			return;
@@ -2264,8 +2266,11 @@ fn build(cx: &mut Cx<'_>, node: &Node, root: NodeId) -> Dom {
 			return;
 		}
 		e.stop();
-		// The click before this one already sent `activate`.
-		if picker_state(st, &id).is_some_and(|ps| ps.clicked.as_deref() == Some(v.as_str())) {
+		// A double click must not override a phone's select-only policy
+		// or repeat an activation the preceding click already sent.
+		if picker_state(st, &id)
+			.is_some_and(|ps| ps.select_only || ps.clicked.as_deref() == Some(v.as_str()))
+		{
 			return;
 		}
 		st.event(json!({ "ev": "activate", "id": id, "item": v }));
@@ -2378,17 +2383,25 @@ fn click(st: &mut State, ui: &mut Document, e: &mut Event, id: &str, root: NodeI
 	}
 	match kind.as_str() {
 		"row" => {
-			if picker_phone::tap(st, ui, id, &v, off) {
-				return;
-			}
 			let Some(ps) = picker_state(st, id) else {
 				return;
 			};
-			// A phone's mention bar applies the row tapped, as its sheets do.
-			if ps.tap && !off {
+			// Sheets and inline bars share the policy. The hub normally
+			// clicks like a desktop; an explicit select-only tap wins there too.
+			if !off && (ps.select_only || ps.tap || ps.phone.as_ref().is_some_and(|ph| !ph.hub)) {
+				let select_only = ps.select_only;
+				let opened = !select_only
+					&& ps
+						.phone
+						.as_mut()
+						.is_some_and(|ph| picker_phone::open_role(ui, ph, &v));
 				st.event(json!({ "ev": "select", "id": id, "item": v }));
-				st.event(json!({ "ev": "activate", "id": id, "item": v }));
-				st.out.push(Output::Haptic(Haptic::Selection));
+				if !opened {
+					if !select_only {
+						st.event(json!({ "ev": "activate", "id": id, "item": v }));
+					}
+					st.out.push(Output::Haptic(Haptic::Selection));
+				}
 				return;
 			}
 			// A disabled row still selects (the program may offer a way to

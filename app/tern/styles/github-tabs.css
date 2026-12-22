@@ -365,6 +365,8 @@
 	.ghf {
 		--ghf-bar: 44px;
 		--ghf-top: calc(var(--gh-sticky, 0px) + var(--ghf-bar));
+		/* the pane's surface without a glass window's alpha: what sticks hides the rows passing under it */
+		--ghf-solid: rgb(from var(--bg-3) r g b/100%);
 		padding: 0 16px 32px;
 	}
 	.ghf-bar {
@@ -377,10 +379,11 @@
 		height: var(--ghf-bar);
 		margin: 0 -16px;
 		padding: 0 12px 0 8px;
-		background: var(--bg-3);
+		background: var(--ghf-solid);
 		box-shadow: inset 0 -1px 0 var(--l1);
 	}
-	.ghf-tree-b {
+	.ghf-tree-b,
+	.ghf-wrap {
 		width: 28px;
 		height: 28px;
 		color: var(--t3);
@@ -388,8 +391,12 @@
 			width: 15px;
 			height: 15px;
 		}
-		&:hover {
+		&:hover,
+		&.on {
 			color: var(--t1);
+		}
+		&.on {
+			background: var(--fill-2);
 		}
 	}
 	.ghf-sum {
@@ -629,6 +636,32 @@
 		flex-direction: column;
 		gap: 12px;
 	}
+	/* a stuck header's round corners: the surface outside them over the rows passing under, and the card's
+	   edge around them. It starts on the first card's own corners */
+	.ghf-files::before {
+		content: '';
+		position: sticky;
+		top: var(--ghf-top);
+		z-index: 2;
+		flex: none;
+		height: 12px;
+		margin-bottom: -24px;
+		background:
+			radial-gradient(
+					circle at 12px 12px,
+					transparent 11px,
+					var(--l2) 11px 12px,
+					transparent 12px
+				)
+				0 0 / 12px 12px no-repeat,
+			radial-gradient(circle at 0 12px, transparent 11px, var(--l2) 11px 12px, transparent 12px)
+				100% 0 / 12px 12px no-repeat,
+			radial-gradient(circle at 12px 12px, transparent 11px, var(--ghf-solid) 11px) 0 0 / 12px
+				12px no-repeat,
+			radial-gradient(circle at 0 12px, transparent 11px, var(--ghf-solid) 11px) 100% 0 / 12px
+				12px no-repeat;
+		pointer-events: none;
+	}
 	.ghf-file {
 		position: relative;
 		border-radius: var(--r-card);
@@ -680,7 +713,10 @@
 	.ghf-file.shut .ghf-fold .ico {
 		rotate: -90deg;
 	}
-	/* the path: its directory gives way first, the name stays whole */
+	.ghf-act {
+		flex: none;
+	}
+	/* Give the filename first claim on the path width, then fit the prefix. */
 	.ghf-path {
 		flex: 0 1 auto;
 		min-width: 0;
@@ -691,12 +727,18 @@
 		font-size: 13px;
 		user-select: text;
 	}
+	.ghf-path:has(> .ghf-arrow:not(.gone)) {
+		--ghf-arrow-width: 2em;
+	}
 	.ghf-dir,
-	.ghf-from {
-		flex: 0 1 auto;
-		min-width: 1ch;
+	.ghf-from,
+	.ghf-leaf {
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	.ghf-dir,
+	.ghf-from {
+		min-width: 0;
 		color: var(--t3);
 	}
 	.ghf-from {
@@ -705,11 +747,14 @@
 	}
 	.ghf-arrow {
 		flex: none;
-		padding: 0 6px;
+		width: var(--ghf-arrow-width);
+		max-width: 100%;
+		text-align: center;
 		color: var(--t4);
 	}
 	.ghf-leaf {
 		flex: none;
+		max-width: calc(100% - var(--ghf-arrow-width, 0px));
 		color: var(--t1);
 		font-weight: 550;
 	}
@@ -738,24 +783,42 @@
 		border-radius: 0 0 11px 11px;
 		overflow: hidden;
 	}
-	.ghf .ghf-patch {
-		margin: 0;
-		.md-diff {
-			margin: 0;
-			border-radius: 0;
-			box-shadow: none;
-			background: var(--bg-3);
+	/* a file's rows (view/github/patch.rs), styled by diff-rows.css. The page is zoomed already, so the
+	   rows are sized at the default font and their own zoom is 1 */
+	.ghf-rows {
+		--tn-zoom: 1;
+		font: var(--kd-fs, 13px) / var(--kd-rh, 22px) var(--mono);
+		color: var(--t1);
+		letter-spacing: 0;
+		user-select: text;
+		.kd-r:is(.hk, .gp) {
+			user-select: none;
 		}
-		.md-diff-head {
-			display: none;
+		/* wrapping: a line grows its row, and continues under its own indentation */
+		&.soft {
+			.kd-r:not(.hk, .gp) {
+				height: auto;
+				min-height: var(--kd-rh);
+			}
+			.kd-c {
+				padding-left: calc(var(--kd-hang, 0) * 1ch);
+				white-space: pre-wrap;
+				overflow-wrap: anywhere;
+			}
+			.kd-t {
+				display: inline;
+				margin-left: calc(var(--kd-hang, 0) * -1ch);
+				white-space: inherit;
+			}
+		}
+		/* the file's text is on its way */
+		&.busy .kd-xb {
+			color: var(--t4);
+			pointer-events: none;
 		}
 	}
-	/* Unified, unless side by side is chosen and fits */
-	.ghf.unified .ghf-patch .md-diff-file .md-diff-split {
-		display: none;
-	}
-	.ghf.unified .ghf-patch .md-diff-file .md-diff-unified {
-		display: block;
+	.ghf-space {
+		position: relative;
 	}
 	.ghf-held {
 		display: flex;
@@ -778,10 +841,74 @@
 		padding: 14px 16px;
 	}
 
-	/* review threads after the diff: flush rows under a hairline */
+	/* review threads: flush bands between hairlines, under their line or at the file's head */
 	.ghf-thread {
 		padding: 12px 16px 14px;
 		border-top: 1px solid var(--l1);
+		font: 400 13px/20px var(--sans);
+		letter-spacing: -0.003em;
+		white-space: normal;
+		.ghf-slot & {
+			border-bottom: 1px solid var(--l1);
+			background: var(--bg-3);
+		}
+		> :is(.ghf-thread-h, .ghf-note) {
+			max-width: 760px;
+		}
+	}
+	/* a file's own threads head its body, whose header draws the line above; two under one line share theirs */
+	.ghf-body > :first-child > .ghf-thread,
+	.ghf-slot + .ghf-slot .ghf-thread {
+		border-top: 0;
+	}
+	/* an outdated thread: one row that opens it */
+	.ghf-thread.folded {
+		padding: 0;
+	}
+	.ghf-old {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		height: 20px;
+		margin-bottom: 8px;
+		padding: 0;
+		color: var(--t3);
+		font: 400 13px/20px var(--sans);
+		text-align: left;
+		> .ico {
+			flex: none;
+			width: 12px;
+			height: 12px;
+			transition: rotate 0.18s var(--ease);
+		}
+		&:hover {
+			color: var(--t1);
+		}
+		.folded > & {
+			height: 35px;
+			margin: 0;
+			padding: 0 16px;
+			> .ico {
+				rotate: -90deg;
+			}
+			&:hover {
+				background: var(--fill-1);
+			}
+		}
+	}
+	.ghf-old > :is(.ghf-who, .ghf-outdated) {
+		flex: none;
+		white-space: nowrap;
+	}
+	.folded > .ghf-old > .ghf-outdated {
+		margin-left: auto;
+	}
+	.ghf-excerpt {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.ghf-thread-h {
 		display: flex;
@@ -790,14 +917,9 @@
 		margin-bottom: 8px;
 		color: var(--t3);
 		font-size: 12px;
-		text-decoration: none;
-		cursor: pointer;
 		.ico {
 			width: 13px;
 			height: 13px;
-		}
-		&:hover .ghf-place {
-			color: var(--t1);
 		}
 	}
 	.ghf-place {
@@ -830,6 +952,14 @@
 	.ghf-when {
 		color: var(--t3);
 		font-size: 12px;
+		text-decoration: none;
+		cursor: pointer;
+		&:hover {
+			color: var(--t1);
+		}
+	}
+	.ghf-note .gh-prose > :last-child {
+		margin-bottom: 0;
 	}
 	.ghf-note .gh-prose {
 		margin-left: 28px;
@@ -853,7 +983,7 @@
 			padding: 4px;
 			border-radius: var(--r-card);
 			border: 1px solid var(--l2);
-			background: var(--bg-3);
+			background: var(--ghf-solid);
 			box-shadow: var(--card-shadow);
 		}
 		.ghf-viewed-n {

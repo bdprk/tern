@@ -72,6 +72,7 @@ api! {
 		fn webkit_web_view_execute_editing_command(*mut c_void, *const c_char);
 		fn webkit_web_view_execute_editing_command_with_argument(*mut c_void, *const c_char, *const c_char);
 		fn webkit_web_view_get_settings(*mut c_void) -> *mut c_void;
+		fn webkit_web_view_set_is_muted(*mut c_void, c_int);
 		fn webkit_settings_set_user_agent(*mut c_void, *const c_char);
 		fn webkit_settings_set_enable_developer_extras(*mut c_void, c_int);
 		fn webkit_settings_get_default_charset(*mut c_void) -> *const c_char;
@@ -586,6 +587,13 @@ impl View {
 	/// The `WebKitWebView`.
 	pub const fn raw(&self) -> *mut c_void {
 		self.raw
+	}
+
+	/// Mute the whole page, including cross-origin frames.
+	#[cfg(not(windows))]
+	pub fn set_muted(&self, muted: bool) {
+		// SAFETY: `raw` is this live WebKit view.
+		unsafe { (self.api.webkit_web_view_set_is_muted)(self.raw, i32::from(muted)) };
 	}
 
 	/// Leaves the page's navigation responses to its driver

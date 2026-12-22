@@ -44,7 +44,7 @@ use windows_core::{BOOL, HSTRING, Interface, PCWSTR, w};
 
 pub use self::{
 	fallback::fallback,
-	raster::{SizedHandle, glyph_mask, rasterize},
+	raster::{SizedHandle, glyph_mask, rasterize, subpixel_mask},
 };
 use crate::fonts::{
 	Face, FaceData, FaceId, FaceStyle, FamilyInfo, FontSystem, SYSTEM_MONO, SYSTEM_UI, family_key,

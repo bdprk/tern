@@ -2282,17 +2282,20 @@ impl Command {
 			},
 			Self::Equalize => {
 				let floor = super::stage::floor(app);
-				if let Some(id) = app.session.tab().map(|t| t.id) {
-					app.session.equalize(id, floor);
-				}
+				app.session.by_hand(|s| {
+					if let Some(id) = s.tab().map(|t| t.id) {
+						s.equalize(id, floor);
+					}
+				});
 			},
 			Self::GrowPane | Self::ShrinkPane => {
 				let floor = super::stage::floor(app);
-				app.session.grow_focused(self == Self::GrowPane, floor);
+				app.session
+					.by_hand(|s| s.grow_focused(self == Self::GrowPane, floor));
 			},
 			Self::SizePane(share) => {
 				let floor = super::stage::floor(app);
-				app.session.size_focused(share, floor);
+				app.session.by_hand(|s| s.size_focused(share, floor));
 			},
 			Self::NextPane => s.focus_cycle(1),
 			Self::PrevPane => s.focus_cycle(-1),
@@ -3499,6 +3502,6 @@ pub fn resize(app: &mut Tern, dir: Dir) {
 		return;
 	}
 	let floor = super::stage::floor(app);
-	app.session.resize(dir, floor);
+	app.session.by_hand(|s| s.resize(dir, floor));
 	app.render();
 }

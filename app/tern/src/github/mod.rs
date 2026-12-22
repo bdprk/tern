@@ -13,6 +13,7 @@
 //! ([`GitHub::act`]) run the same way; once one lands, what it changed is
 //! asked again. Older answers stay shown while newer ones are fetched.
 
+pub mod diff;
 pub mod model;
 pub mod query;
 pub mod target;
@@ -233,7 +234,7 @@ impl GitHub {
 				Query::Run(_, id) | Query::Log { run: id, .. } => run == Some(*id),
 				Query::Search { .. } => number.is_some(),
 				Query::Runs(..) => run.is_some(),
-				Query::Repo(_) | Query::Workflows(_) => false,
+				Query::Repo(_) | Query::Workflows(_) | Query::File { .. } => false,
 			};
 			if mine {
 				slot.at = None;
@@ -346,10 +347,16 @@ mod tests {
 		let dir = tempfile::tempdir().expect("temp dir");
 		let repo = dir.path().join("o").join("r");
 		std::fs::create_dir_all(&repo).expect("fixture dir");
-		std::fs::write(repo.join("pull-1.diff"), "first").expect("fixture");
+		std::fs::write(repo.join("pull-1.diff"), "diff --git a/first b/first\n").expect("fixture");
 		let mut github = GitHub::default();
 		github.start(Source::Fixtures(dir.path().to_owned()), Wake::default());
 		(dir, github)
+	}
+
+	/// The path of the first file the diff cached for `query` names.
+	fn file<'a>(github: &'a GitHub, query: &Query) -> Option<&'a str> {
+		let files = github.get::<Vec<diff::FileDiff>>(query)?;
+		Some(files.first()?.path.as_str())
 	}
 
 	#[test]
@@ -358,8 +365,9 @@ mod tests {
 		let diff = Query::Diff(Repo::new("o", "r"), 1);
 		github.want(&diff, 0.0, 1000.0);
 		settle(&mut github, 0.0);
-		assert_eq!(github.get::<String>(&diff).map(String::as_str), Some("first"));
-		std::fs::write(dir.path().join("o/r/pull-1.diff"), "second").expect("fixture");
+		assert_eq!(file(&github, &diff), Some("first"));
+		std::fs::write(dir.path().join("o/r/pull-1.diff"), "diff --git a/second b/second\n")
+			.expect("fixture");
 		// Fresh: not asked again.
 		github.want(&diff, 500.0, 1000.0);
 		assert!(!github.busy());
@@ -375,7 +383,7 @@ mod tests {
 		assert!(acted[0].result.is_ok());
 		github.want(&diff, 700.0, 1000.0);
 		settle(&mut github, 700.0);
-		assert_eq!(github.get::<String>(&diff).map(String::as_str), Some("second"));
+		assert_eq!(file(&github, &diff), Some("second"));
 	}
 
 	#[test]
@@ -409,6 +417,6 @@ mod tests {
 		settle(&mut github, 1.0);
 		let slot = github.slot(&diff).expect("slot");
 		assert!(matches!(slot.fail, Some(Fail::Gh(_))));
-		assert_eq!(github.get::<String>(&diff).map(String::as_str), Some("first"));
+		assert_eq!(file(&github, &diff), Some("first"));
 	}
 }

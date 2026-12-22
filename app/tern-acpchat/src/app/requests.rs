@@ -50,6 +50,8 @@ pub(super) enum Pending {
 	Close,
 	/// `logout`.
 	Logout,
+	/// `quota/status`: the account's quota snapshot.
+	QuotaStatus,
 	/// The legacy `session/set_model` to `model`; once it is answered,
 	/// thought level `effort` (the model switcher's).
 	SetLegacyModel {
@@ -323,14 +325,23 @@ impl Requests {
 	}
 
 	/// Forgets our requests in flight `picks` chooses, withdrawing each from
-	/// `client` when it runs: their answers are ignored.
-	pub(super) fn forget(&mut self, client: Option<&Client>, picks: impl Fn(&Pending) -> bool) {
-		let stale = self.pending.extract_if(|_, r| picks(&r.what));
-		for (id, _) in stale {
-			if let Some(client) = client {
+	/// `client` when it runs. Their answers are ignored; the caller closes
+	/// agent requests scoped to the returned ids.
+	pub(super) fn forget(
+		&mut self,
+		client: Option<&Client>,
+		picks: impl Fn(&Pending) -> bool,
+	) -> Vec<u64> {
+		let mut ids = Vec::new();
+		for (id, _) in self.pending.extract_if(|_, r| picks(&r.what)) {
+			if !self.abandoned.remove(&id)
+				&& let Some(client) = client
+			{
 				client.cancel_request(id);
 			}
+			ids.push(id);
 		}
+		ids
 	}
 
 	/// Queues agent request `waiting` for its sheet.

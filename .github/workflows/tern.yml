@@ -36,8 +36,8 @@ name: Tern
 # `vmon-*/from=stencil-ci`: tools/ci/vmon/stencil_ci_template.py, which
 # bakes the toolchains, SDKs, Docker images and a checkout at the workspace
 # path with every vmon leg's target/ pre-built, hence `clean: false`);
-# linux-arm64 and testflight stay on Blacksmith, which has the arm64 and
-# macOS hosts vmon lacks. The legs run on vmon-large (8 vCPU, 16 GiB):
+# the macOS jobs run on GitHub's runners, which have the hosts vmon lacks.
+# The build legs run on vmon-large (8 vCPU, 16 GiB):
 # a release's ten legs together already saturate the cluster in the `tern`
 # link's ThinLTO, so 16-vCPU legs ran no faster, and at 32 GiB each the
 # ten overcommit the host's memory (one leg's VM was lost three times).
@@ -91,7 +91,7 @@ jobs:
       outputs:
          version: ${{ steps.version.outputs.version }}
          publish: ${{ steps.version.outputs.publish }}
-         # Only main and release tags populate the web and Blacksmith caches.
+         # Only main and release tags populate the web cache.
          save_cache: ${{ github.ref == 'refs/heads/main' || steps.version.outputs.publish == 'true' }}
          signing: ${{ steps.version.outputs.signing }}
          sign_windows: ${{ steps.version.outputs.publish == 'true' && steps.version.outputs.signing != 'skip' }}
@@ -160,12 +160,7 @@ jobs:
               if [[ $main_push == false ]]; then
                  targets+=(macos-x86_64 windows-arm64 linux-musl-x86_64 linux-musl-arm64 linux-arm64 android-arm64 android-x86_64)
               fi
-              matrix=$(python3 -c '
-              import json, sys
-              print(json.dumps({"include": [
-                 {"target": t, "os": "blacksmith-16vcpu-ubuntu-2204-arm" if t == "linux-arm64" else "vmon-large/from=stencil-ci"}
-                 for t in sys.argv[1:]
-              ]}))' "${targets[@]}")
+              matrix=$(python3 -c 'import json, sys; print(json.dumps({"target": sys.argv[1:]}))' "${targets[@]}")
               {
                  echo "signing=$signing"
                  echo "ci=$ci"
@@ -323,16 +318,10 @@ jobs:
       strategy:
          fail-fast: false
          matrix: ${{ fromJSON(needs.version.outputs.build_matrix) }}
-      runs-on: ${{ matrix.os }}
+      runs-on: vmon-large/from=stencil-ci
       steps:
-         - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
-           if: startsWith(matrix.os, 'blacksmith-')
-           with:
-              persist-credentials: false
-
          # Over stencil-ci's pre-built checkout, keeping its target/.
          - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-           if: ${{ !startsWith(matrix.os, 'blacksmith-') }}
            with: *warm-checkout
 
          # stencil-ci carries the cross toolchains: LLVM (clang, lld,
@@ -346,39 +335,15 @@ jobs:
            run: echo /usr/lib/llvm-20/bin >>"$GITHUB_PATH"
 
          # The pinned nightly, components and targets of rust-toolchain.toml
-         # (glibc legs install it inside their container).
+         # (linux-x86_64 installs it inside its container).
          - name: Install Rust
-           if: ${{ !startsWith(matrix.target, 'linux-') || startsWith(matrix.target, 'linux-musl-') }}
+           if: matrix.target != 'linux-x86_64'
            run: rustup toolchain install
 
-         # vmon legs start from stencil-ci's pre-built target/ (every vmon
-         # leg's, glibc legs' container one in target/almalinux), which
+         # The legs start from stencil-ci's pre-built target/ (every leg's,
+         # linux-x86_64's container one in target/almalinux), which
          # .cargo/config.toml's checksum freshness reuses: a build recompiles
-         # only the crates changed since the template's commit. Blacksmith
-         # legs restore the newest target directory and Cargo registry a
-         # main or release tag run saved, with the mtimes recorded with
-         # it; only with Blacksmith's per-branch cache isolation off
-         # (dashboard settings) does a release read an earlier release's.
-         - name: Restore the build cache
-           if: startsWith(matrix.os, 'blacksmith-')
-           uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
-           with:
-              path: |
-                 target
-                 ~/.cargo/registry/index
-                 ~/.cargo/registry/cache
-                 ~/.cargo/git/db
-              key: tern-ci-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
-              restore-keys: |
-                 tern-ci-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
-                 tern-ci-${{ matrix.target }}-
-
-         # The checkout dates every file now, so each build script watching a
-         # file would rerun and rebuild everything above it; files unchanged
-         # since the restored cache was built get their mtimes back instead.
-         - name: Restore unchanged files' mtimes
-           if: startsWith(matrix.os, 'blacksmith-')
-           run: tools/build/cache-mtimes.py apply
+         # only the crates changed since the template's commit.
 
          # The Developer ID identity (PKCS #12) and the App Store Connect API
          # key as files; package-tern.sh signs, notarizes and staples with
@@ -460,27 +425,6 @@ jobs:
            if: startsWith(matrix.target, 'windows-') && env.SIGN_WINDOWS != 'true'
            run: &installer tools/build/package-tern-setup.sh "dist/Tern-$VERSION-$TARGET.zip" "$VERSION" "${TARGET#windows-}" dist
 
-         # Never publish a partial build with the previous tree's mtimes.
-         - name: Record the cache's source tree
-           id: record
-           if: needs.version.outputs.save_cache == 'true' && startsWith(matrix.os, 'blacksmith-')
-           run: tools/build/cache-mtimes.py record
-
-         - name: Own the container build cache
-           if: steps.record.outcome == 'success' && hashFiles('target/almalinux/cargo/env') != ''
-           run: sudo chown -R "$(id -u):$(id -g)" target/almalinux
-
-         - name: Save the build cache
-           if: steps.record.outcome == 'success' && hashFiles('target/.rustc_info.json', 'target/almalinux/.rustc_info.json') != ''
-           uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-           with:
-              path: |
-                 target
-                 ~/.cargo/registry/index
-                 ~/.cargo/registry/cache
-                 ~/.cargo/git/db
-              key: tern-ci-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
-
          # macOS: the .zip installed Terns update from and the .dmg people
          # install from; Windows the .zip and the setup .exe; Android the
          # .apk; elsewhere the portable package alone.
@@ -561,8 +505,9 @@ jobs:
                - { leg: sway-vulkan, target: linux-x86_64, os: ubuntu-latest, display: sway, api: vulkan }
                - { leg: sway-gl, target: linux-x86_64, os: ubuntu-latest, display: sway, api: gl }
                - { leg: x11-vulkan, target: linux-x86_64, os: ubuntu-latest, display: x11, api: vulkan }
+               - { leg: weston-vulkan-arm64, target: linux-arm64, os: ubuntu-22.04-arm, display: weston, api: vulkan }
                - { leg: windows-warp, target: windows-x86_64, os: windows-latest, api: d3d11, gpu: cpu, adapter: 'Microsoft Basic Render Driver.*Direct3D 11' }
-               - { leg: macos-metal, target: macos-arm64, os: blacksmith-12vcpu-macos-26, api: metal, adapter: '\(Metal[),]' }
+               - { leg: macos-metal, target: macos-arm64, os: macos-26, api: metal, adapter: '\(Metal[),]' }
       runs-on: ${{ matrix.os }}
       timeout-minutes: 12
       defaults:
@@ -690,18 +635,18 @@ jobs:
       name: Build for TestFlight
       needs: version
       if: needs.version.outputs.main_push != 'true'
-      runs-on: blacksmith-12vcpu-macos-26
+      runs-on: xcode-27
       steps:
-         - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
+         - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
            with:
               persist-credentials: false
 
-         # testflight.sh uploads with Xcode 27's altool; the runner defaults
-         # to Xcode 26. Betas and release candidates don't count: App Store
-         # Connect refuses what they build.
+         # The newest Xcode 27 release. Betas and release candidates don't
+         # count: App Store Connect refuses what they build. The image links
+         # a candidate under its release's name, so names are resolved first.
          - name: Select Xcode 27
            run: |
-              xcode=$(printf '%s\n' /Applications/Xcode_27*.app |
+              xcode=$(realpath /Applications/Xcode_27*.app |
                  grep -E '/Xcode_27(\.[0-9]+)*\.app$' | sort -V | tail -n 1 || true)
               if [[ -z $xcode ]]; then
                  echo "::error::no Xcode 27 release on this runner"
@@ -711,27 +656,6 @@ jobs:
 
          - name: Install Rust
            run: rustup toolchain install
-
-         # The assembled app contains provisioning profiles. Cache only the
-         # build inputs and intermediates, not the signed bundles.
-         - name: Restore the build cache
-           uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
-           with:
-              path: &ios-cache |
-                 target/aarch64-apple-ios
-                 target/ci
-                 target/.rustc_info.json
-                 target/source-tree.json
-                 ~/.cargo/registry/index
-                 ~/.cargo/registry/cache
-                 ~/.cargo/git/db
-              key: tern-ci-ios-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
-              restore-keys: |
-                 tern-ci-ios-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
-                 tern-ci-ios-
-
-         - name: Restore unchanged files' mtimes
-           run: tools/build/cache-mtimes.py apply
 
          # The Apple Distribution identity (PKCS #12) in a keychain of the
          # job's own, which codesign searches; the App Store Connect
@@ -820,18 +744,6 @@ jobs:
               security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
               rm -f "$RUNNER_TEMP"/{distribution.p12,tern{,-notify,-activity,-share}.mobileprovision}
 
-         - name: Record the cache's source tree
-           id: record
-           if: needs.version.outputs.save_cache == 'true'
-           run: tools/build/cache-mtimes.py record
-
-         - name: Save the build cache
-           if: steps.record.outcome == 'success' && hashFiles('target/.rustc_info.json') != ''
-           uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-           with:
-              path: *ios-cache
-              key: tern-ci-ios-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
-
          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
            with:
               name: testflight
@@ -860,7 +772,7 @@ jobs:
          && (needs.version.outputs.ci == 'skip' || (needs.main-ci.result == 'success'
          && (needs.main-ci.outputs.passed == 'true' || needs.ci.result == 'success'))) }}
       needs: [version, testflight, main-ci, ci]
-      runs-on: blacksmith-12vcpu-macos-26
+      runs-on: xcode-27
       steps:
          - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
            with:
@@ -874,7 +786,8 @@ jobs:
               APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
               APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
            run: |
-              xcode=$(printf '%s\n' /Applications/Xcode_27*.app |
+              # A release, as `testflight` selects it.
+              xcode=$(realpath /Applications/Xcode_27*.app |
                  grep -E '/Xcode_27(\.[0-9]+)*\.app$' | sort -V | tail -n 1 || true)
               if [[ -z $xcode ]]; then
                  echo "::error::no Xcode 27 release on this runner"

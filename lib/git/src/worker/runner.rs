@@ -104,6 +104,7 @@ const fn lane(job: &Job) -> Lane {
 		| Job::Diff(_)
 		| Job::Peek(_)
 		| Job::File(_)
+		| Job::WholeSides(_)
 		| Job::FileHistory { .. }
 		| Job::HeadMessage
 		| Job::Blob { .. } => Lane::Read,
@@ -119,7 +120,7 @@ const fn lane(job: &Job) -> Lane {
 
 /// The kind of a job only its newest queued instance matters for.
 fn superseding(job: &Job) -> Option<Discriminant<Job>> {
-	matches!(job, Job::Diff(_) | Job::Detail { .. } | Job::File(_))
+	matches!(job, Job::Diff(_) | Job::Detail { .. } | Job::File(_) | Job::WholeSides(_))
 		.then(|| std::mem::discriminant(job))
 }
 
@@ -243,6 +244,7 @@ const fn kind(job: &Job) -> &'static str {
 		Job::Diff(_) => "diff",
 		Job::Peek(_) => "peek",
 		Job::File(_) => "file",
+		Job::WholeSides(_) => "whole_sides",
 		Job::FileHistory { .. } => "file_history",
 		Job::Patch { .. } => "patch",
 		Job::HeadMessage => "head_message",
@@ -469,6 +471,9 @@ impl Runner {
 			Job::File(request) => diff::whole(repo, &request)
 				.map(|doc| Event::File(Box::new(doc)))
 				.map_err(|error| ("file", error)),
+			Job::WholeSides(request) => diff::whole_sides(repo, &request)
+				.map(|doc| Event::WholeSides(Box::new(doc)))
+				.map_err(|error| ("whole sides", error)),
 			Job::FileHistory { path } => read::file_history(repo, &path, FILE_HISTORY_LIMIT)
 				.map(|commits| Event::FileHistory { path, commits })
 				.map_err(|error| ("file history", error)),

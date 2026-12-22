@@ -13,11 +13,154 @@ versions (`src/changelog.rs`).
 
 ## Unreleased
 
+### Breaking Changes
+
+- `tern ls` lists parked blocks under their session (`parked` in `--json`) instead of in no tab (`detached`)
+
+#### omp & agent chats
+
+- `vibe` is now the built-in Mistral Vibe agent: before updating, rename a custom agent with that id in Settings › Agents › Custom agents
+
+### Added
+
+- **Focus follows mouse**: point at a pane to focus it, no click needed (Settings › General › Focus follows mouse)
+- **Rendered Markdown diffs**: the eye button in a Markdown file's diff shows it rendered, with the changes marked or both versions side by side
+- **Agents from a shell**: `tern agents` lists your agents with their state and model, prints a conversation (`transcript`) or waits until one is idle (`wait`)
+- `tern park` and `tern unpark` park a block from a shell and bring it back in a tab of its own
+- Choose which math delimiters become formulas in notes and Markdown files (Settings › Files & Editor)
+- Typst files get a language server (tinymist), and servers that Zed's extensions downloaded are found too
+- C++20 and C++23 module files, such as `.cppm` and `.ixx`, get highlighting, comment toggling and `clangd`
+
+#### omp & agent chats
+
+- **Fold finished work**: finished work shrinks to its "Worked for …" line and tool icons; click it for the steps (Settings › Agents › Chat, off by default)
+- **Mistral Vibe**: type `vibe` in a Tern shell to chat with it in Tern, or pick it in the palette
+- Drop or paste audio, video and PDF files into agent chats
+- Switch between GPT-Live and Grok Voice during an omp `/live` call
+
+#### Tabs
+
+- **Agent activity in tabs**: side tabs and Rail can show what an agent is doing under the tab's name (Settings › Appearance › Show agent activity in tabs)
+
+#### Plugins
+
+- **Floating panels**: window plugins can keep a panel floating over your panes (`overlay.panel`)
+- **Git block actions**: plugins can add toolbar buttons and menu items for changed files and picked lines (`tern.git`)
+- **Plugin tests**: `tern plugin test DIR` runs a plugin's scenarios in a headless Tern, apart from your own plugins
+- Window plugins can use Carly's host tools (`tern.tools`) once you approve them in Settings › Plugins
+- Window plugins can ask language servers for definitions, references and hover text, with the new `lsp` permission
+- A plugin's commands can belong to one of its blocks, with keys that work only there and can be changed in Settings › Keyboard
+- Plugins can set a split's exact share (`cx.layout:set_ratio`) and hear when you resize splits (`split_resized`) or zoom a tab (`zoom_changed`)
+- `cx.session:layout` gives each pane's `kind`, and `cx.agents:list()` each omp agent's session file (`omp_session_file`)
+- Diffs in plugin views can have clickable lines
+- Pickers on phones can let you look at a row before you confirm it with a button
+
+#### Windows
+
+- Text on solid backgrounds can use ClearType, for sharper small type
+
+### Changed
+
+- **Pull request diffs**: Files changed now works like the git block: comments sit under their lines, unchanged lines expand and large files open at once
+- Side by side and line wrapping are one setting for pull requests and the git block
+- Tern uses less memory and lays out text and long lists faster
+- Language servers keep running for 60 seconds after you close their last file, so reopening it needs no restart (Settings › Files & Editor › Language Servers (LSP) › Idle timeout)
+- Copy stays in reach as you scroll long code blocks, and right-clicking Markdown highlights the block it will copy
+- Find and Replace All are much faster in large SQLite tables
+
+#### Plugins
+
+- The Rust, Python, TypeScript and Go SDKs are released with Tern and carry its version
+
 ### Fixed
+
+- Switching panes or tabs could stutter with long agent chats, most of all with many agents running or asleep
+- GitHub blocks could crash Tern, on every launch too, when an issue reference such as `#12` followed Chinese, Japanese or other non-Latin text
+- Pull requests with two mentions in the same second, or a job listed twice under Checks, could crash Tern
+- Tern could crash while recovering from a lost Vulkan graphics device
+- On Windows and Linux laptops with two GPUs, Tern could stutter; Automatic now picks the discrete one when it drives a display
+- Sound in screen tabs could crackle or cut out while either computer was busy, or at pauses when the other one runs Windows
+- Tern could open an extra, empty window at launch
+- Programs resumed after a restart, such as omp, could fail in zsh with powerlevel10k's instant prompt
+- Reconnecting to a workspace with many images could disconnect over and over on a slow link
+- Diffs in pull requests, chats and Markdown now color code by language and number their lines correctly side by side
+- Copying lines from a diff in a chat or Markdown also copied line numbers and + and − signs
+- Long file names could cover the review controls of a pull request, and code could show through its headers in translucent windows
+- Clicking a quoted file path with spaces in a terminal could fail to open the file
+- Thai and Lao text in terminals could lose spaces or have its vowels clipped
+- Command lenses for `jj` fell back to raw output when it paged through `less` or `delta` (needs `jj` 0.41 or later)
+- Esc to cancel a drag or close the widget editor also reached the terminal or agent behind it
+- Return did nothing when Tern asked to close a browser, video or audio block
+- A split pane's drag grip flickered and took clicks meant for the terminal's first line
+- Parked pane cards and the auto-hidden sidebar could cover the bottom widget bar
+- Usage widgets disappeared when omp couldn't read a provider's usage; they now keep the last reading, dimmed, for up to a day
+- The OpenCode Go usage widget now shows OpenCode's logo
+- Settings could jump back to the option you had just changed when you scrolled
+- On touch screens, tapping Latest right after a flick could keep scrolling up
+- Editor hover tooltips could hide behind a floating file card
+- Undoing many large pastes in the editor could keep their text in memory
+- PDFs with older or missing Chinese, Japanese or Korean fonts could show blank or badly spaced text
+- Word documents could drop Chinese and Japanese text with reading aids (ruby), and Word, ODT and EPUB files could show stray asterisks
+- 3D models in PLY files with 16-bit colors looked washed out
+- The Binary Ninja disassembly backend could not open binaries or show operands as enumerations
 
 #### omp & agent chats
 
 - ACP chats could drop or corrupt pasted images and text when the terminal split clipboard data across packets.
+- Picking another session while one was loading could show the wrong conversation or send your message to the wrong session
+- Agent chats over ACP could stop answering when the agent used the pane's terminal
+- Antigravity chats showed raw tool names for subagents and MCP calls, wrong subagent states, and could start on the default model instead of yours
+- A prompt given at launch, such as with `agy -i`, could run before the model, thinking level or mode you chose applied
+- Claude Code chats show how much of the 5-hour and weekly limits you have used, instead of N/A
+- Everything after an SVG disappeared when the agent left its code block open
+- With Fold thinking on, omp's thoughts could show twice
+- Show output and Earlier in this pane, in the Last command card, could land in the wrong place in a long omp chat
+- Long names ran over the model list in omp's `/model` picker, and icons and search highlights sat wrong in plan review and omp's settings
+
+#### Tabs
+
+- With Float and side tabs, the terminal could shift as you typed, the toolbar overlap the session name and full screen leave an empty strip
+- A disconnected host with a long name pushed its Retry button out of the side tab list
+
+#### Carly
+
+- Carly's chat bubbles and glow, and the Fix it button, lost their colors: your messages were white on white in light mode
+
+#### macOS
+
+- Terminals could lose access to external drives when another device updated Tern on this Mac
+
+#### Windows
+
+- Antigravity, Claude, Codex and Copilot chats broke when Tern restarted or updated; they now resume
+- Gradients and some borders were drawn wrong on Windows 10 without a graphics card
+- Carly could not find omp when it was only on your `PATH`, such as with Scoop's bun
+
+#### Linux
+
+- Tern could hold on to unused memory, up to hundreds of megabytes, after its first launch or an update
+- Browser blocks played web audio and video without sound
+- Tern launched from the GNOME dock showed up as a second icon
+- On Wayland, a large window could reopen partly off-screen
+
+#### iOS & Android
+
+- Turning a phone sideways could blank the image, diagram or 3D model you were viewing
+- Some Android phones stayed at 60 Hz with Settings › Advanced › Rendering › Frame rate set to Display or 120
+- Changing the size beside Settings › Appearance › Font or UI font also opened the font chooser
+- Model pickers could lose their action buttons on phones
+
+#### Plugins
+
+- Escape now closes a plugin's popover, menu or modal while a terminal has focus
+- A plugin's content could draw over a dialog above it and take its clicks
+- Pictures in a plugin's document showed as text and could not be opened large
+- Items dragged out of a scrolling list disappeared at its edge, and long lists could show blank rows after a jump
+- `cx.agents:interrupt` cleared your omp draft and left omp working; it now stops the turn and keeps the draft
+- `cx.layout:resize` now moves a divider by exactly the cells asked, in nested splits and repeated calls too
+- `tern.timer` in a window plugin could wait for something else to happen before it fired
+- Files › Open With shows a plugin's own icon
+- After a timeout, the Rust and Python SDKs could report images from an earlier query
 
 ## 1.0.1
 

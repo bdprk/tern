@@ -276,6 +276,16 @@ pub fn general(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel
 		|s| s.focus_edge,
 		|s, v| s.focus_edge = v,
 	);
+	switch(
+		doc,
+		prefs,
+		model,
+		sec,
+		&stencil_i18n::tr!("prefs.pages.focus_follows_mouse"),
+		&stencil_i18n::tr!("prefs.pages.moving_the_mouse_over_a_pane_focuses"),
+		|s| s.focus_follows_mouse,
+		|s, v| s.focus_follows_mouse = v,
+	);
 
 	let sec = section(doc, prefs, &stencil_i18n::tr!("prefs.pages.selection"));
 	switch(

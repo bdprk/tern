@@ -76,7 +76,7 @@ ignored.
 | `service` (alias `host`) | string | one of `host`, `window`, `ui`, `syntaxes` | absent | Relative path inside the package, ending `.luau` or `.lua` |
 | `window` | string | one of `host`, `window`, `ui`, `syntaxes` | absent | Relative path inside the package, ending `.luau` or `.lua` |
 | `ui` | table of tables (`[ui.<name>]`) | one of `host`, `window`, `ui`, `syntaxes` | `{}` | Named restricted UI entries; see [`[ui.<name>]`](#uiname) |
-| `capabilities` | array of strings | no | `[]` | What the window entry asks for (`cx.cap`): capability names and `terminal.embed`/`web.embed`; granted only once the user approves them |
+| `capabilities` | array of strings | no | `[]` | What the window entry asks for (`cx.cap`, `tern.tools`): capability names (including window-only `tools` / `tools.write`), read-only `lsp` for [language server queries](api-window.md#lsp-cx), and `terminal.embed`/`web.embed`; granted only once the user approves them |
 | `styles` | array of strings | no | `[]` | Each a relative path inside the package; 256 KiB in total |
 | `syntaxes` | array of strings | one of `host`, `window`, `ui`, `syntaxes` | `[]` | Each a relative path inside the package: a `.sublime-syntax` file or a folder of them |
 | `locales` | string | no | `"locales"` if that directory exists | Relative catalog directory inside the package |
@@ -246,7 +246,7 @@ Tern. See
 type mounts the entry its `[[blocks]] ui` names (`main` when absent) in its
 own pane's `pane.body` or `pane.header.actions`, never another pane's. The
 window's slots (`sidebar.panel`, `statusbar.widget`, `statusbar.popover`,
-`overlay.modal`, `context.menu`) and command lens blocks (`inline.lens`) take
+`overlay.modal`, `overlay.panel`, `context.menu`) and command lens blocks (`inline.lens`) take
 no pane: the window entry mounts any entry there with
 `tern.ui.mount(id, { ui = "<name>", slot = … })`
 ([Window mounts](../guides/blocks.md#window-mounts)).

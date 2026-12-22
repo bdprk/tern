@@ -457,6 +457,76 @@ pub fn types(dir: &str) -> io::Result<PathBuf> {
 	Ok(file)
 }
 
+/// Runs `scenarios` headless with the package in `dir` loaded first, and
+/// answers how they went: `tern shot`'s exit code.
+///
+/// A scenario is a file, or a directory for its `.txt` files; with none,
+/// the package's `tests` directory. Each plays in this executable's `tern
+/// shot` after a `plugins load` of the package, so the user's plugins and
+/// their data stay out of it. Its shots go to `out`, else to a temporary
+/// directory of the run's own: never into the package, whose directory a
+/// window that links it watches and reloads on.
+///
+/// # Errors
+/// When `dir` holds no valid package, there is no scenario to run, or this
+/// executable cannot be started.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub fn test(
+	dir: &str,
+	scenarios: &[&str],
+	out: Option<&str>,
+) -> io::Result<std::process::ExitCode> {
+	use std::{io::Write as _, process::ExitCode};
+
+	let package = local_dir(dir)?;
+	validate(&package)?;
+	let named: Vec<PathBuf> = if scenarios.is_empty() {
+		vec![package.join("tests")]
+	} else {
+		scenarios.iter().map(PathBuf::from).collect()
+	};
+	// `tern shot` lists the scenarios; with none it would play Tern's own.
+	for path in &named {
+		let none = if path.is_dir() {
+			!fs::read_dir(path)?
+				.filter_map(Result::ok)
+				.any(|entry| entry.path().extension().is_some_and(|e| e == "txt"))
+		} else {
+			scenarios.is_empty()
+		};
+		if none {
+			return Err(io::Error::new(
+				io::ErrorKind::NotFound,
+				stencil_i18n::tr!(
+					"cli.plugins_cli.no_scenarios",
+					path = stencil_i18n::Arg::display(&path.display()),
+				),
+			));
+		}
+	}
+	let mut prelude = tempfile::NamedTempFile::new()?;
+	writeln!(prelude, "{}", crate::view::world::Plugins::Load(package.display().to_string()))?;
+	let out = match out {
+		Some(dir) => PathBuf::from(dir),
+		None => tempfile::Builder::new()
+			.prefix("tern-plugin-test-")
+			.tempdir()?
+			.keep(),
+	};
+	let status = Command::new(std::env::current_exe()?)
+		.arg("shot")
+		.arg("--prelude")
+		.arg(prelude.path())
+		.arg("--out")
+		.arg(out)
+		.args(&named)
+		.status()?;
+	Ok(status
+		.code()
+		.and_then(|code| u8::try_from(code).ok())
+		.map_or(ExitCode::FAILURE, ExitCode::from))
+}
+
 /// The `.path` file in `plugins` that names `dir`.
 fn link_to(plugins: &Path, dir: &Path) -> io::Result<Option<PathBuf>> {
 	for entry in fs::read_dir(plugins)? {

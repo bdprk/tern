@@ -421,6 +421,12 @@ pub struct Env<'a> {
 	/// the run ([`crate::fold`]), in every chat style; off ("Separate"),
 	/// every block shows.
 	pub fold_work:         bool,
+	/// Tern's "Fold finished work" setting: with [`Env::fold_work`], a run
+	/// the agent no longer works on reads as its head and the line of the
+	/// steps it holds (their tools' icons and "+12"), every step it holds
+	/// but those the user opened; a click on the head lines them up. Off, a
+	/// finished run shows the lines of its last few steps.
+	pub fold_finished:     bool,
 	/// Tern's thinking "Inline" choice: thoughts (sections whose chat part
 	/// is `thought`, [`is_thought`]) never fold, whatever their `collapsed` prop
 	/// says ([`Cx::held_open`]); `.sf-thoughts-open` on the regions drops a
@@ -1290,6 +1296,8 @@ fn parse_menu_item(v: &Value) -> Option<MenuItem> {
 /// A rendered markdown block under a point ([`View::markdown_at`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkdownAt {
+	/// Rendered bounds of the source copied by the block's context menu.
+	pub root:     NodeId,
 	/// The block's markdown as written.
 	pub markdown: String,
 	/// The mermaid source of the diagram under the point, when it is over
@@ -1587,6 +1595,9 @@ enum Do {
 	/// Runs this action (`toggle`, `copy`, `open`, `zoom`, `select`,
 	/// `activate` or custom).
 	Action(String),
+	/// Sends a `diff` line's action with its fields (`side`, `old`, `new`):
+	/// `actions.line` ([`crate::kinds::diff`]).
+	Line(String, serde_json::Map<String, Value>),
 	/// Reports a control the user flipped ([`kinds::el::changed`]).
 	Flip,
 	/// Copies a thought's text ([`crate::thoughts::text`]): its Copy button.
@@ -1818,6 +1829,8 @@ pub(crate) struct Look {
 	/// ([`Env::transcript_folds`]).
 	pub(crate) fold_work: bool,
 	pub(crate) expand_thoughts: bool,
+	/// [`Env::fold_finished`] the runs were projected with.
+	pub(crate) fold_finished: bool,
 	/// [`Env::thought_lines`] the regions carry (`--sf-step-lines`).
 	thought_lines: u8,
 	/// [`Env::wrap_code`] the DOM was drawn with.

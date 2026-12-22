@@ -2,8 +2,9 @@
 
 `tern plugin` manages the packages in this machine's plugins folder and asks
 the session daemon to reload them. It works on files and on the running
-daemon only; it never runs plugin Lua itself. iOS has no command line: copy
-packages into the Files app's Tern › Plugins folder instead.
+daemon only; `tern plugin test` alone runs plugin Lua, in a headless Tern of
+its own. iOS has no command line: copy packages into the Files app's
+Tern › Plugins folder instead.
 
 `tern docs` prints this book from the command line, without a network or a
 browser: see [`tern docs`](#tern-docs) below.
@@ -19,6 +20,7 @@ tern plugin remove ID [--json]
 tern plugin link DIR [--json]
 tern plugin unlink ID [--json]
 tern plugin types DIR [--json]
+tern plugin test DIR [SCENARIO...] [--out DIR]
 tern plugin --help
 tern report issue|feature|performance [--message TEXT] [--screenshot PATH] [--no-log] [--json]
 ```
@@ -299,6 +301,45 @@ prints `{"file": "<path>"}`. It doesn't touch the plugins folder or the
 daemon. See [API Reference](api.md#types-for-luau-lsp) for the luau-lsp
 settings.
 
+## `tern plugin test`
+
+```sh
+tern plugin test .                      # every .txt in ./tests
+tern plugin test . tests/counter.txt    # one scenario
+tern plugin test . --out ../shots
+```
+
+Runs [scenarios](../scripts/index.md) against the package in `DIR` without a
+window, a daemon or your installed plugins. Each `SCENARIO` is a `.txt` file
+or a directory of them; with none, it runs every `.txt` in `DIR/tests`, in
+name order. Every scenario starts with the package already loaded (as
+[`plugins load DIR`](../guides/debugging.md#driving-a-window-from-a-script)
+does), so it holds only the steps and never the package's path:
+
+```text
+palette "New Counter"
+key Enter
+plugins expect "Count: 0"
+shot counter
+```
+
+Shots go to `--out DIR`, in a directory per scenario; without it, to a new
+temporary directory that each scenario's line of output names. Keep `--out`
+outside the package: a window that [links](#tern-plugin-link) it reloads the
+plugin whenever a file in its directory changes. The plugin's `TERN_PLUGIN_DATA` is a directory of the run's own.
+It doesn't touch the plugins folder or the daemon, and `--json` changes
+nothing.
+
+The output and the exit code are `tern shot`'s: each scenario and its shots,
+then `0` when every scenario passed and `1` when a step failed, with the
+scenario, the line and the reason.
+
+| Error | Cause |
+| --- | --- |
+| `no directory DIR: …` | `DIR` doesn't exist |
+| `DIR is not a plugin: …` | `DIR/plugin.toml` is missing or invalid; the manifest's own message follows |
+| `no scenarios in DIR/tests` | No `SCENARIO` was given and `DIR/tests` holds no `.txt` file |
+
 ## Errors
 
 Usage errors exit 2 and print the message, then the usage:
@@ -306,7 +347,7 @@ Usage errors exit 2 and print the message, then the usage:
 | Message | Cause |
 | --- | --- |
 | `tern plugin: plugin takes other arguments` | No verb, an unknown verb, or the wrong number of words (`tern plugin install` without `SRC`) |
-| `tern plugin: unknown flag --NAME` | A flag the verb doesn't take (`--force` is `install`'s only flag) |
+| `tern plugin: unknown flag --NAME` | A flag the verb doesn't take (`install` takes `--force`, `test` takes `--out`, the others none) |
 | `tern plugin: --window takes a value` | `--window` at the end of the line |
 
 Every other failure exits 1 (or 124 for a timeout) with

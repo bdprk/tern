@@ -642,7 +642,9 @@
 			min-height: 0;
 			border-radius: 0;
 			animation: none;
-			transition: height 0.3s var(--out), bottom 0.3s var(--out);
+			transition:
+				height 0.3s var(--out),
+				bottom 0.3s var(--out);
 			&:not([data-tone]) {
 				background: var(--sc);
 			}
@@ -2135,7 +2137,6 @@
 		> .sf-menu:last-child:not(:first-child) > .sf-menu-trigger {
 			width: 32px;
 			min-height: 28px;
-			padding-right: 2px;
 		}
 		/* its options are words over a line, no icon: no empty tile before them */
 		.sf-menu-item.rich {

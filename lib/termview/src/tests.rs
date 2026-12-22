@@ -359,6 +359,68 @@ fn a_flick_coasts_on_every_frame_of_a_display_a_hair_faster_than_120_hz() {
 	}
 }
 
+/// A tap on the back pill while a flick still coasts toward the history
+/// (a phone's "Latest" right after a fling) ends at the live end: the flick
+/// stops instead of scrolling on and dropping the glide back.
+#[test]
+fn back_to_the_end_stops_a_coasting_flick() {
+	for glide in [true, false] {
+		<stencil_effects::Effects as stencil_ui::Plugin>::register();
+		<stencil_kit::Kit as stencil_ui::Plugin>::register();
+		let mut doc = Document::new();
+		doc.add_compiled(&SHEET);
+		doc.set_viewport(800.0, 600.0, 1.0);
+		let body = doc.body();
+		let mut grid = Grid::mount(&mut doc, body);
+		doc.set_style(grid.root(), "width:800px;height:600px");
+		grid.set_options(&mut doc, Options { smooth_scroll: true, ..Options::default() });
+		grid.adopt_cell(&mut doc, Cell(Metrics { font: 13, w: 8.0, h: 17.0, advance: 8.0 }));
+		let inbox = stencil_term::Inbox::new();
+		let mut term = Terminal::remote(stencil_term::Screen::new(80, 24), Silent, &inbox);
+		// Prompt bars lay the view out in segments, as a chat's is: the tap
+		// glides there.
+		let bar = r#"{"v":1,"left":[{"k":"dir","t":[{"t":"~","s":"anchor"}]}]}"#;
+		let prompt = format!("\x1b_npp;p;{bar}\x1b\\\x1b]133;A\x07$ \x1b]133;B\x07");
+		for n in 0..6 {
+			inbox.push(format!("{prompt}cmd{n}\r\n\x1b]133;C\x07").as_bytes());
+			for i in 0..30 {
+				inbox.push(format!("out{n}-{i}\r\n").as_bytes());
+			}
+			inbox.push(b"\x1b]133;D;0\x07");
+		}
+		inbox.push(prompt.as_bytes());
+		term.pump();
+		grid.draw(&mut doc, &mut term);
+		doc.update(0.0);
+		grid.draw(&mut doc, &mut term);
+		assert!(grid.view.layout.segmented(), "laid out around the bars");
+		assert!(grid.follows(), "starts at the live end");
+		let mut now = doc.now;
+		let mut frames = |doc: &mut Document, grid: &mut Grid, term: &mut Terminal, n: usize| {
+			for _ in 0..n {
+				now += 8.327;
+				doc.set_time(now);
+				grid.tick(doc, Some(term), true);
+			}
+		};
+		let mut lift = Event::new(EventKind::PointerUp, grid.root);
+		lift.momentum = ScrollPhase::Changed;
+		grid.fingers.coast = Some(Coast { speed: -2.0, last: doc.now, lift });
+		frames(&mut doc, &mut grid, &mut term, 12);
+		assert!(!grid.follows(), "the flick scrolled back");
+		assert!(grid.fingers.coast.is_some(), "and coasts on");
+		if glide {
+			grid.glide_to_end(&mut doc, &mut term);
+		} else {
+			grid.scroll_to_end(&mut doc, &mut term);
+		}
+		frames(&mut doc, &mut grid, &mut term, 240);
+		assert!(grid.fingers.coast.is_none(), "glide {glide}: the flick stopped");
+		assert!(grid.follows(), "glide {glide}: back at the live end");
+		assert_eq!(term.screen().display_offset(), 0, "glide {glide}");
+	}
+}
+
 #[test]
 fn typing_into_a_field_in_the_content_keeps_the_view_where_it_is() {
 	<stencil_effects::Effects as stencil_ui::Plugin>::register();

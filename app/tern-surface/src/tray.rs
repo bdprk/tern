@@ -231,8 +231,8 @@ use serde_json::{Value, json};
 use stencil_i18n::tr;
 use stencil_term::{Document, Kind, Node};
 use stencil_ui::{
-	Document as UiDocument, Event, EventKind, Key, Modifiers, NodeId, PointerType, ScrollBehavior,
-	ScrollBlock, Tag,
+	Document as UiDocument, Event, EventKind, InlineStyle, Key, Modifiers, NodeId, PointerType,
+	ScrollBehavior, ScrollBlock, Tag,
 	css::{Keyword, Length, Property},
 };
 use tern_icons::Icon;
@@ -363,6 +363,11 @@ const GLIDE_POLL_MS: f64 = 50.0;
 /// How far inside the tray's sides (CSS px) the context line runs: clear of
 /// its corners.
 const CTX_INSET: f32 = 16.0;
+
+/// Where the context line rides the tray ([`ride`]), as `omp-tray.css` reads
+/// it off the meter: how far up its top is, and the insets at the left and
+/// the right.
+const RIDE: [&str; 3] = ["--sf-tray-lift", "--sf-tray-ctx-l", "--sf-tray-ctx-r"];
 /// The dock's gap between its children (CSS px, `surface.css`).
 const DOCK_GAP: f32 = 4.0;
 /// How long (ms) the tray must have been live before the cards come in:
@@ -3035,12 +3040,12 @@ fn clocks(cx: &mut Cx<'_>, m: &mut Mounted) {
 /// above (`.under`), instead of the composer's top edge, which the tray
 /// covers. In the dots tier there is no tray to top: it stays on the
 /// composer, but while the cards still fold it keeps to their top, or its
-/// labels would lie over them. The meter stays omp's node in the composer;
-/// the dock carries `.sf-tray-ctx` and where to draw it, from the
-/// composer's box: `--sf-tray-lift` (up to the tray's top), `--sf-tray-ctx-l`
-/// and `--sf-tray-ctx-r` (the insets).
+/// labels would lie over them. The meter stays omp's node in the composer:
+/// the dock carries `.sf-tray-ctx` while it rides, the meter where to draw
+/// it ([`RIDE`]), from the composer's box.
 /// Read on every fit, so the line follows the tray's height as it animates
-/// (a tier change, the closer look).
+/// (a tier change, the closer look): on the dock, each step would restyle
+/// everything in the tray.
 fn ride(ui: &mut UiDocument, t: &Tray, dock: NodeId, editor: Option<NodeId>) {
 	let Some(d) = t.dom.as_ref() else { return };
 	let folding = t.tier == Tier::Dots && ui.rect_now(d.root).raw().h > 0.5;
@@ -3081,10 +3086,23 @@ fn ride(ui: &mut UiDocument, t: &Tray, dock: NodeId, editor: Option<NodeId>) {
 	let left = zoom.local(h.x - e.x) + CTX_INSET;
 	let right = zoom.local(e.x + e.w - (h.x + h.w)) + CTX_INSET;
 	ui.add_class(dock, "sf-tray-ctx");
-	ui.style(dock)
-		.var("--sf-tray-lift", Length::Px(lift))
-		.var("--sf-tray-ctx-l", Length::Px(left))
-		.var("--sf-tray-ctx-r", Length::Px(right));
+	let mut style = ui.style(meter);
+	for (name, px) in RIDE.into_iter().zip([lift, left, right]) {
+		style.var(name, Length::Px(px));
+	}
+}
+
+/// `style` with the place the context line rides the tray at ([`ride`])
+/// carried over: a props pass on the meter replaces its inline style, and
+/// the next fit may be frames away.
+pub(crate) fn keep_ride(ui: &UiDocument, meter: NodeId, mut style: InlineStyle) -> InlineStyle {
+	let computed = &ui.node(meter).style().computed;
+	for name in RIDE {
+		if let Some(value) = computed.var(name) {
+			style = style.with_var(name, value);
+		}
+	}
+	style
 }
 
 /// Takes what a tray that is gone left in the dock: the dock order its
@@ -3117,16 +3135,13 @@ fn unhook(ui: &mut UiDocument, dock: NodeId) -> bool {
 }
 
 /// Puts the context line back on the composer's edge ([`ride`]); whether it
-/// was riding the tray.
+/// was riding the tray. What the meter carries says nothing without the
+/// dock's class.
 fn unride(ui: &mut UiDocument, dock: NodeId) -> bool {
 	if !ui.has_class(dock, "sf-tray-ctx") {
 		return false;
 	}
 	ui.remove_class(dock, "sf-tray-ctx");
-	ui.style(dock)
-		.clear_var("--sf-tray-lift")
-		.clear_var("--sf-tray-ctx-l")
-		.clear_var("--sf-tray-ctx-r");
 	true
 }
 

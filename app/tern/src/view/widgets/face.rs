@@ -411,6 +411,7 @@ pub(super) fn usage(cx: &Cx<'_>, id: &str, style: Style) -> Face {
 		text: usage_text(p, cx.now),
 		title: usage_title(p, cx.now, feeds.failed.as_deref()),
 		level: level(peak, (0.75, 1.0)),
+		tone: p.held.map(|_| String::from("muted")),
 		..Meter::default()
 	};
 	Face::Meter(meter, style)
@@ -461,6 +462,13 @@ fn usage_title(p: &Provider, now: Timestamp, failed: Option<&str>) -> String {
 		if let Some(at) = w.resets {
 			let _ = write!(out, ", resets in {}", crate::usage::left(at, now));
 		}
+	}
+	if let Some(read) = p.held {
+		let _ = write!(
+			out,
+			"\nRead {} ago; omp reports no usage for it now",
+			crate::usage::left(now, read)
+		);
 	}
 	if let Some(why) = failed {
 		let _ = write!(out, "\nLast refresh: {why}");
@@ -531,6 +539,7 @@ mod tests {
 			windows:  vec![window("5h", 0.0, None), window("7d", 0.334, soon)],
 			accounts: Vec::new(),
 			quiet:    Vec::new(),
+			held:     None,
 		};
 		assert_eq!(usage_text(&p, now), "0% 5h · 33% 28m");
 		// A meter beside them by name, its reset only when its own.
@@ -543,6 +552,24 @@ mod tests {
 		let later = now.checked_add(jiff::SignedDuration::from_hours(26)).ok();
 		p.windows[2] = fable(later);
 		assert_eq!(usage_text(&p, now), "0% 5h · 33% 28m · Fab 69% 1d2h");
+	}
+
+	#[test]
+	fn a_held_reading_tells_its_age() {
+		let read = Timestamp::UNIX_EPOCH;
+		let now = read
+			.checked_add(jiff::SignedDuration::from_mins(95))
+			.expect("a time");
+		let p = Provider {
+			id:       String::from("anthropic"),
+			name:     String::from("Claude"),
+			windows:  vec![window("7d", 0.47, None)],
+			accounts: Vec::new(),
+			quiet:    Vec::new(),
+			held:     Some(read),
+		};
+		let title = usage_title(&p, now, None);
+		assert!(title.ends_with("\nRead 1h35m ago; omp reports no usage for it now"), "{title}");
 	}
 
 	#[test]

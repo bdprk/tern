@@ -141,6 +141,8 @@ stencil-checkout.workspace = true
 naga = { workspace = true, features = ["glsl-out", "hlsl-out", "msl-out"] }
 # `examples/specimen.rs` saves its render as PNG.
 stencil-image.workspace = true
+# DRM fixture directories in unit tests.
+tempfile.workspace = true
 
 [features]
 # External render nodes (`RenderNode`, `Scene::node`), which draw with the

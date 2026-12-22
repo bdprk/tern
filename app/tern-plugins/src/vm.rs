@@ -764,6 +764,16 @@ impl Vm {
 			.map_or_default(|state| state.callback_scope.get())
 	}
 
+	/// The plugin whose VM runs `lua`, whoever called into it: `None` for
+	/// Carly's own VMs ([`Profile::Carly`]) and a Lua no [`Vm`] made.
+	#[must_use]
+	pub fn plugin_of(lua: &Lua) -> Option<String> {
+		lua.app_data_ref::<Weak<State>>()
+			.and_then(|state| state.upgrade())
+			.filter(|state| state.profile == Profile::Plugin)
+			.map(|state| state.id.clone())
+	}
+
 	/// Whether the innermost hook in this VM was a user command or function
 	/// bind.
 	pub fn user_gesture(lua: &Lua) -> bool {

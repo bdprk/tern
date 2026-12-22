@@ -55,6 +55,8 @@ const RAM_GIB: [u32; 16] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 1
 pub struct Menus {
 	/// The open menu.
 	open:    Option<MenuHandle>,
+	/// Markdown under the pane menu when Copy acts on a whole block.
+	preview: Option<NodeId>,
 	/// The control the open menu was opened from ([`toggle_at`]).
 	invoker: Option<NodeId>,
 	/// The open menu is a secondary press's ([`at_pointer`]): it stands
@@ -340,6 +342,11 @@ fn at_pointer(app: &mut Tern, menu: MenuHandle, invoker: Option<NodeId>) {
 /// moved ([`guard::limit`]).
 fn settle(app: &mut Tern) {
 	if app.menus.open.is_none() {
+		if let Some(root) = app.menus.preview.take()
+			&& app.ui.contains(root)
+		{
+			app.ui.remove_class(root, "copy-target");
+		}
 		super::widgets::menu_closed(app);
 	}
 	let Some(draft) = app.menus.draft.filter(|d| !d.menu.is_open(&app.ui)) else {
@@ -698,6 +705,7 @@ fn open_pane_menu(
 			.and_then(|views| views.markdown_at(&app.ui, Vec2::new(p.x, p.y)))
 	});
 	let GridMenu { selected, link, hyperlink, selection_url, .. } = press.unwrap_or_default();
+	let copy_target = block.as_ref().filter(|_| !selected).map(|block| block.root);
 	// The link under the press, else the one the selection is.
 	let link = link
 		.map(|url| (url, hyperlink))
@@ -840,6 +848,10 @@ fn open_pane_menu(
 	items.push(close_item());
 	let menu = open(app, x, y, invoker, items);
 	at_pointer(app, menu, invoker);
+	if let Some(root) = copy_target {
+		app.ui.add_class(root, "copy-target");
+		app.menus.preview = Some(root);
+	}
 }
 
 /// The focused block's place in its tab, for its menus (the pane menu, a
@@ -2128,6 +2140,55 @@ mod tests {
 
 	use super::super::{Paste, Tern, phone, softkeys};
 	use crate::{session::Session, settings::Settings};
+
+	#[test]
+	fn markdown_menu_previews_only_whole_block_copy() {
+		let mut app = Tern::new(Session::new(Settings::default(), std::env::temp_dir(), true));
+		app.session.set_wake(stencil_thread::Wake::Noop);
+		app.ui.set_viewport(1280.0, 800.0, 1.0);
+		let pane = app.session.focus_id().unwrap();
+		app.session.pane_mut(pane).unwrap().term = Some(super::super::surface::omp_chat(
+			serde_json::json!({}),
+			crate::session::tests::Played,
+		));
+		app.render();
+		for now in [0.0, 500.0, 1000.0] {
+			stencil_window::update(&mut app, now);
+		}
+		let (at, root) = app
+			.ui
+			.query_all(".md p")
+			.unwrap()
+			.into_iter()
+			.find_map(|p| {
+				let rect = app.ui.rect(p).raw();
+				let mut at = rect.center();
+				at.x = rect.x + 8.0;
+				let block = app.stage.surfaces(pane)?.markdown_at(&app.ui, at)?;
+				Some((at, block.root))
+			})
+			.expect("a visible Markdown paragraph");
+		let click = |app: &mut Tern, button, clicks| {
+			let (x, y, pointer, mods) = (at.x, at.y, Pointer::MOUSE, Modifiers::default());
+			app.stage.lend_terms(&mut app.session);
+			app.ui
+				.handle_input(InputEvent::PointerDown { x, y, button, clicks, pointer, mods });
+			app.ui
+				.handle_input(InputEvent::PointerUp { x, y, button, pointer, mods });
+			app.stage.reclaim_terms(&mut app.session);
+			app.drain_deferred();
+		};
+		click(&mut app, PointerButton::Secondary, 1);
+		assert!(app.ui.has_class(root, "copy-target"));
+		assert!(super::close(&mut app));
+		assert!(!app.ui.has_class(root, "copy-target"));
+		app.ui.update(2000.0);
+		click(&mut app, PointerButton::Primary, 2);
+		assert!(!stencil_ui::input::selection_text(&app.ui).is_empty());
+		click(&mut app, PointerButton::Secondary, 1);
+		assert!(super::is_open(&app));
+		assert!(!app.ui.has_class(root, "copy-target"));
+	}
 
 	/// The phone client with its pane's field holding the keys, typing
 	/// engaged: the app, the pane and the field.

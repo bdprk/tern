@@ -86,6 +86,8 @@ PickerSize: TypeAlias = Literal["md", "lg", "screen"]
 """A picker sheet's size."""
 PickerLayout: TypeAlias = Literal["rows", "cards", "timeline", "tree"]
 """A picker's row template."""
+PickerTap: TypeAlias = Literal["activate", "select"]
+"""What tapping a picker row does on a phone."""
 PickerPreview: TypeAlias = Literal["side", "below", "none", "aside"]
 """Where a picker's preview sits."""
 PickerFocus: TypeAlias = Literal["list", "scopes", "tabs", "strip", "preview"]

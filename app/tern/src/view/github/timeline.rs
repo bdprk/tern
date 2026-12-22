@@ -672,15 +672,23 @@ fn row<'a>(app: &Tern, cx: &Conversation<'a>, entry: Entry<'a>) -> Option<Row<'a
 				}),
 			}
 		},
-		Entry::Event(e) => {
-			let line = event_line(app, cx, e)?;
-			let key = e.id.map_or_else(
-				|| format!("x{}{}", e.event, e.when().unwrap_or_default()),
-				|id| format!("e{id}"),
-			);
-			Row { key, kind: Kind::Line(line) }
-		},
+		Entry::Event(e) => Row { key: event_key(e), kind: Kind::Line(event_line(app, cx, e)?) },
 	})
+}
+
+/// Event `e`'s row key: its id, else what happened when and, for a
+/// cross-reference (which never has an id), the page of the issue that
+/// mentioned this one, so two mentions in one second stay apart.
+fn event_key(e: &Event) -> String {
+	if let Some(id) = e.id {
+		return format!("e{id}");
+	}
+	let source = e
+		.source
+		.as_ref()
+		.and_then(|s| s.issue.as_ref())
+		.map_or_default(|i| i.html_url.as_str());
+	format!("x{}{}{source}", e.event, e.when().unwrap_or_default())
 }
 
 /// The GitHub login of commit event `e`'s author, from the pull request's
@@ -749,7 +757,7 @@ fn note<'a>(app: &Tern, t: &Thread<'a>) -> Note<'a> {
 		diff:     if hunk.is_empty() {
 			String::new()
 		} else {
-			format!("```diff\n{}\n```", hunk_tail(hunk, HUNK_LINES))
+			parts::diff_fence(&t.root.path, &hunk_tail(hunk, HUNK_LINES))
 		},
 		posts:    std::iter::once(t.root)
 			.chain(t.replies.iter().copied())
@@ -1192,6 +1200,21 @@ mod tests {
 			"head_ref_force_pushed",
 			"push/1"
 		]);
+	}
+
+	#[test]
+	fn mentions_in_the_same_second_key_apart() {
+		let mention = |url: &str| Event {
+			source: Some(model::EventSource {
+				issue: Some(model::SourceIssue { html_url: url.to_owned(), ..Default::default() }),
+			}),
+			..ev("cross-referenced", "ada", "2026-12-21T14:03:00Z")
+		};
+		let a = mention("https://github.com/o/r/pull/13874");
+		let b = mention("https://github.com/o/r/pull/13875");
+		assert_ne!(event_key(&a), event_key(&b));
+		let with_id = Event { id: Some(7), ..a.clone() };
+		assert_eq!(event_key(&with_id), "e7");
 	}
 
 	#[test]

@@ -117,6 +117,25 @@ fn plugin_row(
 	}
 }
 
+fn visible_grants(entry: &Entry) -> impl Iterator<Item = (&str, &String)> {
+	let blocks = entry
+		.ui
+		.iter()
+		.map(|b| (b.name.as_str(), &b.capabilities, false));
+	let window = entry
+		.window
+		.then_some(("window", &entry.window_capabilities, true));
+	blocks.chain(window).flat_map(|(part, caps, window)| {
+		caps
+			.iter()
+			.filter(move |cap| match cap.as_str() {
+				"lsp" => window && cfg!(desktop),
+				_ => tern_plugins::replica::cap::known(cap),
+			})
+			.map(move |cap| (part, cap))
+	})
+}
+
 /// A switch per capability each of `entry`'s UI entries (and its window
 /// entry) declares: off until the user approves it, whatever the manifest
 /// says. Approving `files.write` alone grants nothing without `files`.
@@ -127,26 +146,18 @@ fn grants(
 	sec: NodeId,
 	entry: &Entry,
 ) {
-	let mut asks: Vec<(String, &[String])> = entry
-		.ui
-		.iter()
-		.map(|b| (b.name.clone(), b.capabilities.as_slice()))
-		.collect();
-	if entry.window {
-		asks.push((String::from("window"), entry.window_capabilities.as_slice()));
-	}
-	for (part, caps) in asks {
-		for cap in caps.iter().filter(|c| tern_plugins::replica::cap::known(c)) {
-			let label = format!("{} · {part} · {cap}", entry.localized_name());
-			let hint = if cap.ends_with(".write") || cap == "clipboard" {
-				stencil_i18n::tr!("prefs.plugins.grant_write", part = part.as_str())
-			} else {
-				stencil_i18n::tr!("prefs.plugins.grant_read", part = part.as_str())
-			};
-			let ctl = row(doc, prefs, sec, &format!("{part}: {cap}"), &hint);
-			let key = tern_plugins::replica::cap::approval_key(&entry.id, &part);
-			super::grant_switch(doc, prefs, model, ctl, &label, key, cap.clone());
-		}
+	for (part, cap) in visible_grants(entry) {
+		let label = format!("{} · {part} · {cap}", entry.localized_name());
+		let hint = if cap == "lsp" {
+			stencil_i18n::tr!("prefs.plugins.grant_lsp")
+		} else if cap.strip_suffix(".write").is_some() || cap == "clipboard" {
+			stencil_i18n::tr!("prefs.plugins.grant_write", part = part).into()
+		} else {
+			stencil_i18n::tr!("prefs.plugins.grant_read", part = part).into()
+		};
+		let ctl = row(doc, prefs, sec, &format!("{part}: {cap}"), &hint);
+		let key = tern_plugins::replica::cap::approval_key(&entry.id, part);
+		super::grant_switch(doc, prefs, model, ctl, &label, key, cap.clone());
 	}
 }
 
@@ -371,6 +382,26 @@ mod tests {
 
 	fn entry(id: &str, status: Status) -> Entry {
 		Entry { id: id.into(), name: id.into(), status, ..Entry::default() }
+	}
+
+	#[test]
+	fn lsp_grants_are_only_offered_for_desktop_windows() {
+		let mut plugin = entry("probe", Status::Ready);
+		plugin.window = true;
+		plugin.window_capabilities = vec!["lsp".into()];
+		plugin.ui.push(tern_plugins::catalog::UiBundle {
+			name: "review".into(),
+			capabilities: vec!["lsp".into(), "git".into()],
+			..Default::default()
+		});
+		let shown: Vec<_> = visible_grants(&plugin)
+			.map(|(part, cap)| (part, cap.as_str()))
+			.collect();
+		if cfg!(desktop) {
+			assert_eq!(shown, [("review", "git"), ("window", "lsp")]);
+		} else {
+			assert_eq!(shown, [("review", "git")]);
+		}
 	}
 
 	#[test]

@@ -910,7 +910,8 @@ fn hello_is_answered_only_when_enabled_and_for_version_one() {
 			"inline",
 			"hold",
 			"hibernate",
-			"links"
+			"links",
+			"picker-tap"
 		])
 	);
 	let kinds = reply["kinds"].as_array().expect("the kinds");

@@ -172,6 +172,18 @@ pub struct Attachment {
 }
 
 impl Attachment {
+	/// A transcript chip for an ACP audio block.
+	pub fn of_audio(audio: &acp::AudioContent) -> Self {
+		let name = stencil_filetype::FileType::from_mime(&audio.mime_type)
+			.map_or(audio.mime_type.as_str(), |kind| kind.label());
+		Self {
+			name: name.to_owned(),
+			uri:  String::new(),
+			mime: Some(audio.mime_type.clone()),
+			size: Some(base64_len(&audio.data)),
+		}
+	}
+
 	/// A `resource_link`.
 	pub fn of_link(link: &acp::ResourceLink) -> Self {
 		let name = link
@@ -203,7 +215,10 @@ impl Attachment {
 			},
 			_ => return None,
 		};
-		Some(Self { name: uri_name(uri).to_owned(), uri: uri.clone(), mime, size: Some(size) })
+		let name = stencil_encoding::percent::decode_str(uri_name(uri))
+			.unwrap_or_else(|| uri_name(uri).into())
+			.into_owned();
+		Some(Self { name, uri: uri.clone(), mime, size: Some(size) })
 	}
 }
 
@@ -658,7 +673,8 @@ pub fn meta_name(meta: Option<&acp::Meta>) -> Option<String> {
 /// `tool`:
 ///
 /// - MCP: a given `mcp__…` name; Codex `mcpToolCall` (`_meta.is_mcp_tool_call`
-///   or `rawInput {server, tool}`) → `mcp__<server>__<tool>`; Codex MCP startup
+///   or `rawInput {server, tool}`) and Antigravity's `call_mcp_tool` (`rawInput
+///   {ServerName, ToolName}`) → `mcp__<server>__<tool>`; Codex MCP startup
 ///   failures (title `mcp__<server>__startup`) keep their title.
 /// - Codex items without a name: guardian reviews (`guardian_assessment:` ids)
 ///   → `review`; fuzzy file search (`fuzzyFileSearch.` ids) → `find`; collab
@@ -739,7 +755,8 @@ fn alias(given: &str, tool: &Tool) -> &'static str {
 		"exitplanmode" | "enterplanmode" | "createplan" => "plan_mode",
 		"askuserquestion" | "ask" => "ask",
 		"skill" => "skill",
-		"sendmessage" | "taskstop" | "listagents" | "monitor" => "agent_control",
+		"sendmessage" | "taskstop" | "listagents" | "monitor" | "send_message"
+		| "manage_subagents" => "agent_control",
 		"compact" => "compaction",
 		"generateimage" | "generate_image" | "image_generation" | "imagegeneration" => "image",
 		_ => "tool",
@@ -782,6 +799,11 @@ fn mcp_name(tool: &Tool) -> Option<String> {
 		.unwrap_or(false);
 	if let (Some(server), Some(name)) = (field("server"), field("tool"))
 		&& (flagged || input.is_some_and(|i| i.get("arguments").is_some()))
+	{
+		return Some(format!("mcp__{server}__{name}"));
+	}
+	if tool.given.as_deref() == Some("call_mcp_tool")
+		&& let (Some(server), Some(name)) = (field("ServerName"), field("ToolName"))
 	{
 		return Some(format!("mcp__{server}__{name}"));
 	}

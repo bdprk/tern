@@ -53,7 +53,9 @@ fn hibernate_defaults_partial_override_and_clamp() {
 
 	loaded.hibernate.idle_minutes = u32::MAX;
 	loaded.hibernate.min_rss_mb = u32::MAX;
+	loaded.lsp.idle_timeout_secs = u32::MAX;
 	loaded.clamp();
+	assert_eq!(loaded.lsp.idle_timeout_secs, crate::settings::lsp::MAX_IDLE_TIMEOUT_SECS);
 	assert_eq!(loaded.hibernate.idle_minutes, MAX_HIBERNATE_IDLE_MINUTES);
 	assert_eq!(loaded.hibernate.min_rss_mb, MAX_HIBERNATE_RSS_MB);
 	assert_eq!(loaded.hibernate.visible_idle_minutes, 45);

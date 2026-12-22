@@ -279,6 +279,7 @@ const PROVIDERS: &[(&str, Icon)] = &[
 	// Google's branding rules group the AI Ultra plan's models under the Gemini
 	// spark.
 	("google-ai-ultra", Icon::ProviderGemini),
+	("opencode-go", Icon::ProviderOpencode),
 ];
 
 /// Role suffixes (the segment after `omp.tool.`, else the second segment) and
@@ -557,6 +558,8 @@ mod tests {
 		assert_eq!(named("provider:LLAMA_CPP"), Some(Icon::ProviderLlamaCpp));
 		assert_eq!(named("provider:apple"), Some(Icon::ProviderAppleIntelligence));
 		assert_eq!(named("provider:google-ai-ultra"), Some(Icon::ProviderGemini));
+		assert_eq!(named("provider:opencode-go"), Some(Icon::ProviderOpencode));
+		assert_eq!(named("provider:opencode-zen"), Some(Icon::ProviderOpencodeZen));
 		// No logo: the mark draws its initials.
 		assert_eq!(named("provider:g0i"), None);
 		assert_eq!(named("provider:"), None);

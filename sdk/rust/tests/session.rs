@@ -166,6 +166,40 @@ fn text_view(text: &str) -> View {
 }
 
 #[test]
+fn a_failed_ack_flush_keeps_the_rest_of_the_read_for_the_next_query() {
+	let (mut session, pipes) = connected::<()>(1);
+	let sf = session.open(SurfaceOptions::flow()).unwrap();
+	session.render(sf, text_view("first")).unwrap();
+	session.render(sf, text_view("second")).unwrap();
+	pipes.borrow_mut().fail.push_back(b"\x1b_tsp;f;".to_vec());
+	let mut batch = event(&json!({"ev":"ack","sf":"s1","s":1}));
+	batch.extend_from_slice(b"x\x1b_tsp;r;{\"r\":\"blobs\",\"have\":[\"a\"]}\x1b\\");
+	pipes.borrow_mut().input.push_back(batch);
+	assert!(matches!(session.blobs(vec!["a".into()]), Err(Error::Io(_))));
+
+	session.send(sf, Vec::new()).unwrap();
+	pipes
+		.borrow_mut()
+		.input
+		.push_back(b"\x1b_tsp;r;{\"r\":\"blobs\",\"have\":[\"b\"]}\x1b\\".to_vec());
+	pipes.borrow_mut().input.push_back(Vec::new());
+	assert_eq!(session.blobs(vec!["b".into()]).unwrap(), ["b"]);
+	assert!(matches!(session.next(Some(Duration::ZERO)).unwrap(), Some(Input::Key(k)) if k.is("x")));
+}
+
+#[test]
+fn a_failed_blob_query_write_does_not_consume_a_reply() {
+	let (mut session, pipes) = connected::<()>(2);
+	pipes.borrow_mut().fail.push_back(b"\x1b_tsp;q;".to_vec());
+	assert!(matches!(session.blobs(vec!["a".into()]), Err(Error::Io(_))));
+	pipes
+		.borrow_mut()
+		.input
+		.push_back(b"\x1b_tsp;r;{\"r\":\"blobs\",\"have\":[\"b\"]}\x1b\\".to_vec());
+	assert_eq!(session.blobs(vec!["b".into()]).unwrap(), ["b"]);
+}
+
+#[test]
 fn a_wake_ends_an_unbounded_wait() {
 	let (mut term, _pipes) = terminal(vec![hello(4), DA1.to_vec()]);
 	term.waker = Some(Waker::new().expect("waker"));

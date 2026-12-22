@@ -19,6 +19,7 @@ use crate::session::Session;
 #[cfg(native)]
 pub(crate) mod mount;
 mod providers;
+pub(super) use providers::metrics;
 #[cfg(native)]
 pub(crate) use providers::{Resource, attach_from_window, attach_mount_from_window};
 

@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
-use serde_json::Value;
+use serde_json::{Value, json};
 use stencil_acp::{
 	acp,
+	catalog::Source,
 	ext::{self, legacy},
 };
 
@@ -154,7 +155,8 @@ pub(super) fn saved_model(
 	if let Some((id, value, current)) = config_pick(config, &Model, saved) {
 		return (!current).then_some((overlay::ModelChoice::Config(id, value), None));
 	}
-	let old = legacy.and_then(|models| legacy_find(models, saved));
+	let old =
+		legacy.and_then(|models| legacy_find(models, saved).or_else(|| spelled(models, saved)));
 	let label = old.map_or(saved, |m| m.name.as_str());
 	if let Some((name, level)) = label
 		.strip_suffix(')')
@@ -183,6 +185,26 @@ pub(super) fn legacy_find<'a>(
 			.iter()
 			.find(|m| m.name.eq_ignore_ascii_case(model))
 	})
+}
+
+/// Antigravity's legacy model whose id `name` spells: lowercase ASCII
+/// letters and digits, other runs a single `-`. agy keeps accepting names it
+/// has since shortened (`Gemini 4 Neon (XHigh)` spells `gemini-4-neon-xhigh`,
+/// now `Gemini Neon (XHigh)`), which its settings and `--model` may still
+/// hold. Other agents' ids aren't spelled from their names.
+fn spelled<'a>(models: &'a legacy::Models, name: &str) -> Option<&'a legacy::Model> {
+	let mut id = String::with_capacity(name.len());
+	for c in name.chars() {
+		if c.is_ascii_alphanumeric() {
+			id.push(c.to_ascii_lowercase());
+		} else if !id.is_empty() && !id.ends_with('-') {
+			id.push('-');
+		}
+	}
+	if id.ends_with('-') {
+		id.pop();
+	}
+	models.available.iter().find(|m| m.id == id)
 }
 
 impl App {
@@ -312,6 +334,18 @@ impl App {
 		})
 	}
 
+	/// Whether a model, thinking level, mode or option the chat set is still
+	/// unanswered: a prompt sent now could run without it (the saved model's
+	/// thinking level only goes out once the model is set).
+	pub(super) fn settling(&self) -> bool {
+		self.requests.in_flight(|p| {
+			matches!(
+				p,
+				Pending::SetConfig { .. } | Pending::SetLegacyModel { .. } | Pending::SetMode(_)
+			)
+		})
+	}
+
 	/// The launch's MCP servers and the directories `add_dirs` as this agent
 	/// takes them, with one notice each (per chat) for what it can't.
 	fn extras(&mut self, add_dirs: &[PathBuf]) -> (Vec<acp::McpServer>, Vec<PathBuf>) {
@@ -379,6 +413,13 @@ impl App {
 				Place { cwd: self.launch.cwd.clone(), add_dirs: self.launch.add_dirs.clone() };
 			return self.renew_in(here);
 		}
+		// Picking another session replaces the replay. A late answer to the
+		// previous pick must neither adopt it nor roll back the new replay.
+		if self.session.opening.is_some() {
+			let reopening = |p: &Pending| matches!(p, Pending::Load(_) | Pending::Resume(_));
+			self.forget(reopening);
+			self.sign_in.retry.take_if(|r| reopening(&r.what));
+		}
 		let here = place.cwd == self.launch.cwd && place.add_dirs == self.launch.add_dirs;
 		self.session.moving = (!here).then(|| (id.clone(), place.clone()));
 		self.session.opening = Some(id.clone());
@@ -408,18 +449,17 @@ impl App {
 		}
 	}
 
-	/// The session opening as `what` won't open: the chat a load set aside
-	/// comes back, and the move waiting for it is off.
-	pub(super) fn open_failed(&mut self, what: &Pending) {
-		let (Pending::Load(id) | Pending::Resume(id)) = what else {
-			return;
-		};
+	/// Restore the original conversation before reporting a failed load or
+	/// resume. On startup there is no previous session to return to.
+	pub(super) fn reopen_failed(&mut self, id: &acp::SessionId, report: impl FnOnce(&mut Self)) {
 		self.session.opening.take_if(|opening| opening == id);
 		self.session.moving.take_if(|(session, _)| session == id);
-		if matches!(what, Pending::Load(_))
-			&& let Some(kept) = self.session.kept.take()
-		{
+		if let Some(kept) = self.session.kept.take() {
 			self.transcript.put_back(kept);
+		}
+		report(self);
+		if self.session.id.is_none() {
+			self.new_session();
 		}
 	}
 
@@ -506,9 +546,7 @@ impl App {
 	/// other one is dropped and the first of this one fetched.
 	pub(super) fn rescope(&mut self, scope: overlay::Scope) {
 		self.session.scope = scope;
-		self
-			.requests
-			.forget(self.agent.client.as_ref(), |p| matches!(p, Pending::Sessions));
+		self.forget(|p| matches!(p, Pending::Sessions));
 		self.fetch_sessions(None);
 	}
 
@@ -537,8 +575,13 @@ impl App {
 		self.launch.add_dirs = place.add_dirs;
 		if let Some(id) = &self.session.id
 			&& let Some(token) = &self.resume_token
-			&& let Some(seq) = osc::resume(&self.launch.agent.id, &id.0, &self.launch.cwd, token)
-		{
+			&& let Some(seq) = osc::resume(
+				self.launch.exe.as_deref(),
+				&self.launch.agent.id,
+				&id.0,
+				&self.launch.cwd,
+				token,
+			) {
 			ui.raw(&seq);
 		}
 	}
@@ -587,7 +630,13 @@ impl App {
 			self.transcript.session.config = config;
 		}
 		if let Some(token) = &self.resume_token {
-			if let Some(seq) = osc::resume(&self.launch.agent.id, &id.0, &self.launch.cwd, token) {
+			if let Some(seq) = osc::resume(
+				self.launch.exe.as_deref(),
+				&self.launch.agent.id,
+				&id.0,
+				&self.launch.cwd,
+				token,
+			) {
 				ui.raw(&seq);
 			} else if let Some(clear) = osc::resume_clear(token) {
 				ui.raw(&clear);
@@ -596,6 +645,15 @@ impl App {
 		self.session.id = Some(id);
 		self.sign_in.signed_out = false;
 		self.index_session(None);
+		// The agent reads the account's usage through a live session, so it
+		// has a full snapshot only once one exists.
+		if self.agent.quota.supported {
+			self.send(Request {
+				what:   Pending::QuotaStatus,
+				method: ext::QUOTA_STATUS,
+				params: json!({}),
+			});
+		}
 		if let Some(saved) = default_model
 			&& let Some((model, effort)) =
 				saved_model(&self.transcript.session.config, self.session.legacy.as_ref(), saved)
@@ -627,9 +685,11 @@ impl App {
 	}
 
 	/// `--model`: the model option's value matching `model` by id, else by
-	/// name (case-insensitively), else the legacy model list's.
+	/// name (case-insensitively), else the legacy model list's (for
+	/// Antigravity, also the one whose id the name spells).
 	pub(super) fn apply_model(&mut self, model: &str) {
 		let config = &self.transcript.session.config;
+		let agy = self.launch.agent.id == "agy" && self.launch.agent.source == Source::BuiltIn;
 		match config_pick(config, &acp::SessionConfigOptionCategory::Model, model) {
 			Some((_, _, true)) => {},
 			Some((id, value, false)) => {
@@ -637,12 +697,11 @@ impl App {
 			},
 			// A model only the legacy list has: Antigravity lists each model's
 			// thinking levels there as models of their own.
-			None => match self
-				.session
-				.legacy
-				.as_ref()
-				.and_then(|m| legacy_find(m, model).map(|hit| (hit.id.clone(), hit.id == m.current)))
-			{
+			None => match self.session.legacy.as_ref().and_then(|m| {
+				legacy_find(m, model)
+					.or_else(|| if agy { spelled(m, model) } else { None })
+					.map(|hit| (hit.id.clone(), hit.id == m.current))
+			}) {
 				Some((_, true)) => {},
 				Some((id, false)) => self.set_legacy_model(id, None),
 				None => {

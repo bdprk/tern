@@ -442,6 +442,8 @@ pub struct Palette {
 	plugins_at:        Option<(u64, u64, u64)>,
 	/// Where focus was as the palette opened: the scope of [`Self::scoped`].
 	focus_scope:       Option<NodeId>,
+	/// The plugin block that held focus before the palette took it.
+	focus_block:       Option<String>,
 	/// The labelled actions plugin UIs claim for that focus, innermost
 	/// first ([`tern_plugins::replica::ScopedAction::in_scope`]); none
 	/// claims its chord in the window's keymap.
@@ -1061,7 +1063,8 @@ pub(super) fn locale_changed(app: &mut Tern) {
 	}
 	set_hint(app, scope);
 	if is_open(app) {
-		app.palette.plugin_rows = crate::plugins::palette_commands(app);
+		let block = app.palette.focus_block.clone();
+		app.palette.plugin_rows = crate::plugins::palette_commands(app, block.as_deref());
 		app.palette.plugins_at = Some(versions(app));
 		if let Some(handle) = app.palette.handle {
 			let query = app
@@ -1249,13 +1252,15 @@ pub fn open(app: &mut Tern) {
 		// palette taking focus must not change them.
 		let focus = app.ui.focused();
 		app.palette.focus_scope = focus;
+		app.palette.focus_block = crate::plugins::focused_block(app).map(str::to_owned);
 		app.palette.scoped = focus
 			.map(|f| tern_plugins::replica::ScopedAction::in_scope(&app.ui, f))
 			.unwrap_or_default();
 	}
 	app.hosts.pick = super::hosts::Pick::default();
 	super::git::palette::prepare(app);
-	app.palette.plugin_rows = crate::plugins::palette_commands(app);
+	let block = app.palette.focus_block.clone();
+	app.palette.plugin_rows = crate::plugins::palette_commands(app, block.as_deref());
 	app.palette.plugins_at = Some(versions(app));
 	let Some(handle) = app.palette.handle else {
 		return;
@@ -1357,7 +1362,8 @@ fn sync_plugin_rows(app: &mut Tern) {
 	}
 	let now = versions(app);
 	if app.palette.plugins_at != Some(now) {
-		app.palette.plugin_rows = crate::plugins::palette_commands(app);
+		let block = app.palette.focus_block.clone();
+		app.palette.plugin_rows = crate::plugins::palette_commands(app, block.as_deref());
 		app.palette.plugins_at = Some(now);
 	}
 }
@@ -2357,7 +2363,8 @@ impl Found {
 pub fn prepare(app: &mut Tern) {
 	app.hosts.pick = super::hosts::Pick::default();
 	super::git::palette::prepare(app);
-	app.palette.plugin_rows = crate::plugins::palette_commands(app);
+	let block = crate::plugins::focused_block(app).map(str::to_owned);
+	app.palette.plugin_rows = crate::plugins::palette_commands(app, block.as_deref());
 	app.palette.plugins_at = Some(versions(app));
 }
 

@@ -21,7 +21,10 @@ describe('TSX', () => {
    });
 
    test('drag and drop props keep their wire names', () => {
-      expect(json(<col drag="reorder-layer" />)).toEqual({ k: 'col', p: { drag: 'reorder-layer' } });
+      expect(json(<col drag="reorder-layer" />)).toEqual({
+         k: 'col',
+         p: { drag: 'reorder-layer' },
+      });
       expect(json(<col drop="move-fact" />)).toEqual({ k: 'col', p: { drop: 'move-fact' } });
    });
 
@@ -689,17 +692,35 @@ describe('controls, chat and work kinds', () => {
       const fn = (): void => {};
       const comments = [{ id: 'c1', quote: 'Ship', at: 8, note: 'when?' }];
       const tree = (
-         <doc edit comment comments={comments} jump={{ heading: 0, n: 1 }} onComment={fn} onUncomment={fn} onEditing={fn}>
+         <doc
+            edit
+            comment
+            comments={comments}
+            jump={{ heading: 0, n: 1 }}
+            onComment={fn}
+            onUncomment={fn}
+            onEditing={fn}
+         >
             {'# Plan\nShip it'}
          </doc>
       );
       expect(json(tree)).toEqual({
          k: 'doc',
-         p: { edit: true, comment: true, comments, jump: { heading: 0, n: 1 }, text: '# Plan\nShip it' },
+         p: {
+            edit: true,
+            comment: true,
+            comments,
+            jump: { heading: 0, n: 1 },
+            text: '# Plan\nShip it',
+         },
       });
       if (!(tree instanceof Node)) throw new Error('not a node');
       const { handlers } = tree;
-      expect([handlers?.onComment, handlers?.onUncomment, handlers?.onEditing]).toEqual([fn, fn, fn]);
+      expect([handlers?.onComment, handlers?.onUncomment, handlers?.onEditing]).toEqual([
+         fn,
+         fn,
+         fn,
+      ]);
       expect(json(ui.doc('a'))).toEqual({ k: 'doc', p: { text: 'a' } });
       expect(plain(tree)).toBe('# Plan\nShip it');
    });
@@ -890,12 +911,64 @@ describe('controls, chat and work kinds', () => {
          [
             ui.shell({
                presentation: {
-                  preferences: { view: 'pseudo', layers: { color: true, inline: true, idioms: true, effects: true, unwrap: true }, split: false, playing: false, speed: 1, expandedNodes: [] },
+                  preferences: {
+                     view: 'pseudo',
+                     layers: {
+                        color: true,
+                        inline: true,
+                        idioms: true,
+                        effects: true,
+                        unwrap: true,
+                     },
+                     split: false,
+                     playing: false,
+                     speed: 1,
+                     expandedNodes: [],
+                  },
                   rows: [
-                     { id: 'ok', depth: 0, node: "0:0:1", state: 'ok', segments: [{ text: 'print("ready")\n' }], effects: [], annotations: [{ name: 'result', value: 'ready', node: "0:0:1", scope: 'global', scopeId: 'global:0', setterSeq: 1 }], meta: '8ms' },
-                     { id: 'bad', depth: 1, node: "0:0:0", state: 'fail', segments: [{ text: 'fal', node: '0:0:3', executionNode: '0:0:2', state: 'fail' }, { text: 'se', node: '0:0:4', executionNode: '0:0:2', state: 'fail' }], effects: [], meta: 'exit 1' },
+                     {
+                        id: 'ok',
+                        depth: 0,
+                        node: '0:0:1',
+                        state: 'ok',
+                        segments: [{ text: 'print("ready")\n' }],
+                        effects: [],
+                        annotations: [
+                           {
+                              name: 'result',
+                              value: 'ready',
+                              node: '0:0:1',
+                              scope: 'global',
+                              scopeId: 'global:0',
+                              setterSeq: 1,
+                           },
+                        ],
+                        meta: '8ms',
+                     },
+                     {
+                        id: 'bad',
+                        depth: 1,
+                        node: '0:0:0',
+                        state: 'fail',
+                        segments: [
+                           { text: 'fal', node: '0:0:3', executionNode: '0:0:2', state: 'fail' },
+                           { text: 'se', node: '0:0:4', executionNode: '0:0:2', state: 'fail' },
+                        ],
+                        effects: [],
+                        meta: 'exit 1',
+                     },
                   ],
-                  original: [], watches: [{ name: 'result', value: 'ready', node: "0:0:1", scopeId: 'global:0', setterSeq: 1 }], output: '',
+                  original: [],
+                  watches: [
+                     {
+                        name: 'result',
+                        value: 'ready',
+                        node: '0:0:1',
+                        scopeId: 'global:0',
+                        setterSeq: 1,
+                     },
+                  ],
+                  output: '',
                   timeline: { length: 0, cursor: 0, elapsedNs: 0, durationNs: 0 },
                },
             }),
@@ -922,7 +995,9 @@ describe('controls, chat and work kinds', () => {
          [ui.chart({ kind: 'line', series: [0, null, 7] }), '▁█'],
          [
             ui.chart({
-               kind: 'bars', stacked: true, yLog: true,
+               kind: 'bars',
+               stacked: true,
+               yLog: true,
                series: [
                   { label: 'api', values: [1, 0, 10, 100] },
                   { label: 'web', values: [8, -1, 2] },
@@ -940,7 +1015,11 @@ describe('controls, chat and work kinds', () => {
                xLog: true,
                xUnit: '$',
                yUnit: '%',
-               points: [{ x: 1.5, y: 70, label: 'Opus' }, { x: 0, y: 9 }, { x: 0.2, y: 41 }],
+               points: [
+                  { x: 1.5, y: 70, label: 'Opus' },
+                  { x: 0, y: 9 },
+                  { x: 0.2, y: 41 },
+               ],
             }),
             'Opus $1.5 70%\n$0.2 41%',
          ],

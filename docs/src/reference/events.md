@@ -310,6 +310,8 @@ ends that happened meanwhile (at most 64 per plugin). The payload:
 | `agent_state` | `(ev, cx)` | `{pane: number, old: string?, new: string}` |
 | `agent_finished` | `(ev, cx)` | `{pane: number, result: "done" \| "failed" \| "exited" \| "closed"}` |
 | `float_moved` | `(ev, cx)` | `{pane: number, tab: number, over: number, corner: string?, stashed: string?, docked: string?}` |
+| `split_resized` | `(ev, cx)` | `{tab: number, split: number, ratio: number}` |
+| `zoom_changed` | `(ev, cx)` | `{tab: number, zoomed: boolean}` |
 | `session_ended` | `(ev, cx)` | `{session: number, name: string, shown: boolean}` |
 | `budget` | `(ev, cx)` | `{hook: string, state: "paused" \| "resumed", ms: number?, paused_ms: number?}` |
 | `canvas_action` | `(ev, cx) -> boolean?` | `CanvasAction`: `{pane, owner, act, node, item?, value?, mods?, text?, title?, about?}` |
@@ -433,6 +435,39 @@ resizing one with its grips.
 | `corner` | The corner of `over` it snapped to: `"tl"`, `"tr"`, `"bl"` or `"br"`; `nil` when it docked |
 | `stashed` | `"left"` or `"right"` when it slid off that edge (it keeps `corner` to come back to); else `nil` |
 | `docked` | `"left"`, `"right"`, `"up"` or `"down"` when it docked into the tree on that side of `over` and no longer floats; else `nil` |
+
+### `split_resized`
+
+The user moved a split: dragged or double-clicked a tab divider, used a
+resize chord, Grow block, Shrink block, Size block, or Even out splits. It
+fires once the gesture ends (a drag on release), one event per split whose
+share changed, nested splits that gave way included; a drag that ends where
+it started fires nothing. `cx.layout:set_ratio`, `cx.layout:even`,
+`cx.layout:resize` and arranging calls don't fire it, so a plugin that lays
+out tabs can tell the user's hand from its own moves. It tells gestures and
+commands apart from direct `cx.layout` writes, not people from plugins: a
+plugin that runs Even out splits through `cx:command` hears it like a user
+gesture.
+
+| Field | Meaning |
+| --- | --- |
+| `tab` | The tab |
+| `split` | The split's `id`, as [`cx.session:layout`](api-window.md) gives it |
+| `ratio` | Its first side's share now, as `cx.session:layout` gives it |
+
+### `zoom_changed`
+
+A tab's focused block began or stopped filling the tab, whatever did it:
+the Zoom command, its chord or a double click on a block's header, a
+restored layout, or a block closing or moving that ended the zoom. It fires
+only when the zoom actually changed. Closing a zoomed tab in this window
+fires `tab_closed`, not `zoom_changed` (tabs dropped when another window
+takes over may fire neither).
+
+| Field | Meaning |
+| --- | --- |
+| `tab` | The tab |
+| `zoomed` | `true` when its focused block fills it now |
 
 ### `session_ended`
 

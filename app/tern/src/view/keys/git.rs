@@ -148,7 +148,7 @@ pub fn run(app: &mut Tern, key: GitKey) {
 		GitKey::PrevLine => in_block(app, &origin, |app, id| review::step_line(app, id, -1)),
 		GitKey::NextFile => in_block(app, &origin, |app, id| diff::step_file(app, id, 1)),
 		GitKey::PrevFile => in_block(app, &origin, |app, id| diff::step_file(app, id, -1)),
-		GitKey::Wrap => in_block(app, &origin, diff::toggle_wrap),
+		GitKey::Wrap => crate::view::diff::toggle_wrap(app),
 		GitKey::Whitespace => in_block(app, &origin, diff::cycle_whitespace),
 		GitKey::ExpandContext => in_block(app, &origin, diff::expand_context),
 		GitKey::AllContext => in_block(app, &origin, diff::toggle_all_context),

@@ -68,10 +68,9 @@
 	}
 }
 
-
 /* ---------- the composer's context line rides the tray (tray.rs `ride`): while the tray shows it
    lies along the tray's top edge, inside its corners, instead of the composer's top edge, which
-   the tray covers. The dock says how far up and in; the line follows each frame of the tray's
+   the tray covers. The meter says how far up and in; the line follows each frame of the tray's
    height change. Its share and window labels sit in the 12px clear band over the tray. It is
    placed against its containing block (what `ride` measures) even where a skin keeps it in the
    column's flow (Console), where the insets would otherwise only shift it and a width of auto
@@ -88,7 +87,6 @@
 		width: auto;
 	}
 }
-
 
 /* ---------- the tray */
 @scope (.sf-region) {
@@ -668,7 +666,9 @@
 				color: var(--t4);
 			}
 		}
-		.sf-row[data-role='omp.tray.head'] > [data-role='omp.tray.time'] + [data-role='omp.tray.tools'] {
+		.sf-row[data-role='omp.tray.head']
+			> [data-role='omp.tray.time']
+			+ [data-role='omp.tray.tools'] {
 			margin-left: calc(-1 * var(--sf-tray-head-gap));
 		}
 
@@ -805,15 +805,12 @@
 			text-align: left;
 			color: var(--bad-ink);
 			/* the bad tint over an opaque face, so the row under it does not show through */
-			background:
-				linear-gradient(var(--bad-tint), var(--bad-tint)),
-				var(--bg-6);
+			background: linear-gradient(var(--bad-tint), var(--bad-tint)), var(--bg-6);
 			cursor: pointer;
 			animation: sf-tray-fade 0.14s var(--out);
 			&:hover {
 				background:
-					linear-gradient(var(--bad-tint-strong), var(--bad-tint-strong)),
-					var(--bg-6);
+					linear-gradient(var(--bad-tint-strong), var(--bad-tint-strong)), var(--bg-6);
 			}
 		}
 
@@ -1510,7 +1507,6 @@
 	}
 }
 
-
 @keyframes sf-tray-breathe {
 	50% {
 		opacity: 0.45;
@@ -1519,7 +1515,9 @@
 
 /* the keyboard is in the tray: the composer reads as not focused, no caret */
 @scope (.sf-region) {
-	.sf-region.sf-dock:has(.sf-tray-strip:focus) .sf-col[data-role^='omp.editor'] .sf-caret {
+	.sf-region.sf-dock:has(> .sf-tray > .sf-tray-cards > .sf-tray-strip:focus)
+		.sf-col[data-role^='omp.editor']
+		.sf-caret {
 		visibility: hidden;
 	}
 	/* a card with a menu presses in under a finger's long press */

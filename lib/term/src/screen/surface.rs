@@ -64,7 +64,7 @@ const CREDITS: u64 = 2;
 /// Features the `hello` reply lists ([`Screen::surface_features`] leaves
 /// `tray` out while [`SurfaceEnv::no_tray`], and what the views cannot draw
 /// or report, [`Screen::set_surface_blind`]).
-const FEATURES: [&str; 19] = [
+const FEATURES: [&str; 20] = [
 	"blobs",
 	"settle",
 	"adopt",
@@ -84,6 +84,7 @@ const FEATURES: [&str; 19] = [
 	"hold",
 	"hibernate",
 	"links",
+	"picker-tap",
 ];
 /// Chunk size of snapshot replay messages.
 const SNAPSHOT_CHUNK: usize = 60_000;
@@ -274,6 +275,7 @@ impl Screen {
 				"inline" => !blind.inline,
 				"hold" => !blind.hold,
 				"links" => !blind.links,
+				"picker-tap" => !blind.picker_tap,
 				_ => true,
 			})
 			.collect();

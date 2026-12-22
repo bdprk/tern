@@ -28,6 +28,7 @@ mod issue;
 mod list;
 mod more;
 mod parts;
+mod patch;
 mod pull;
 mod rail;
 mod run;
@@ -148,7 +149,14 @@ fn mount(ui: &mut Document, body: NodeId, glyph: NodeId, id: u64, icon: Icon) ->
 			<div class="gh-page" ref={&mut page}/>
 		</div>
 	);
-	ui.attach_component_sheets(root, "tn-github", &[PANE, LIST, PULL, TABS, RUN]);
+	ui.attach_component_sheets(root, "tn-github", &[
+		PANE,
+		LIST,
+		PULL,
+		super::diff::SHEET,
+		TABS,
+		RUN,
+	]);
 	ui.on(root, EventKind::KeyDown, move |doc, ev| keys(doc, id, ev));
 	links(ui, root, id);
 	GitHubView {
@@ -496,6 +504,7 @@ pub(super) fn reload(app: &mut Tern, id: u64) {
 				| Query::Timeline(_, n)
 				| Query::ReviewComments(_, n)
 				| Query::Diff(_, n) => Some(*n) == number,
+				Query::File { .. } => false,
 				Query::Run(_, r) | Query::Log { run: r, .. } => Some(*r) == run,
 			}
 	});
@@ -821,6 +830,128 @@ mod tests {
 		let at = center(&mut app, copy);
 		press(&mut app, PointerButton::Primary, at, at);
 		assert_eq!(app.ui.copied(), Some(text.as_str()));
+	}
+
+	/// Pumps until every answer asked for landed and shows, highlighting
+	/// included.
+	fn settle(app: &mut Tern) {
+		for _ in 0..1000 {
+			pump(app);
+			if !app.github.busy() && !stencil_highlight::settle() {
+				break;
+			}
+			std::thread::sleep(std::time::Duration::from_millis(2));
+		}
+		for _ in 0..4 {
+			pump(app);
+		}
+	}
+
+	/// The texts of the elements `selector` picks, in order.
+	fn texts(app: &Tern, selector: &str) -> Vec<String> {
+		let found = app.ui.query_all(selector).expect("selector");
+		found.into_iter().map(|n| app.ui.text_content(n)).collect()
+	}
+
+	/// A pull request's diff: a thread shows under its line, one on the whole
+	/// file above the diff, and an outdated one folded under what is left of
+	/// its code, opening on a press; copying takes the code alone; opening a
+	/// gap fetches the file, whose lines then show, highlighted, and which the
+	/// rest of the file folds after.
+	#[test]
+	fn pull_request_diffs_hold_threads_and_open_their_gaps() {
+		let (mut app, dir) = window();
+		app.ui.set_viewport(1600.0, 1000.0, 1.0);
+		let repo = dir.path().join("stencil-hq/tern");
+		std::fs::create_dir_all(repo.join("contents/src")).expect("fixture dir");
+		let pull = concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/goldens/fixtures/github/stencil-hq/tern/pull-91.json"
+		);
+		std::fs::copy(pull, repo.join("pull-91.json")).expect("fixture");
+		let line = |i: u32| format!("let x{i} = {i};");
+		let new: Vec<String> = (1..=60)
+			.map(|i| {
+				if i == 30 {
+					"let y = 0;".to_owned()
+				} else {
+					line(i)
+				}
+			})
+			.collect();
+		std::fs::write(repo.join("contents/src/f.rs"), new.join("\n") + "\n").expect("fixture");
+		let context = |range: std::ops::RangeInclusive<u32>| {
+			range.fold(String::new(), |out, i| out + " " + &line(i) + "\n")
+		};
+		let diff = format!(
+			"diff --git a/src/f.rs b/src/f.rs\n--- a/src/f.rs\n+++ b/src/f.rs\n@@ -27,7 +27,7 \
+			 @@\n{}-{}\n+let y = 0;\n{}",
+			context(27..=29),
+			line(30),
+			context(31..=33)
+		);
+		std::fs::write(repo.join("pull-91.diff"), diff).expect("fixture");
+		let comments = serde_json::json!([
+			{"id": 1, "path": "src/f.rs", "line": 30, "original_line": 30, "side": "RIGHT", "body": "why y?"},
+			{"id": 2, "path": "src/f.rs", "line": 30, "side": "RIGHT", "in_reply_to_id": 1, "body": "because"},
+			{"id": 3, "path": "src/f.rs", "line": null, "original_line": 12, "side": "RIGHT", "body": "**long** gone\n\nas it was",
+				"diff_hunk": "@@ -10,2 +10,3 @@\n let a = 1;\n+let x31 = 31;\n+check_it_all();"},
+			{"id": 4, "path": "src/f.rs", "line": null, "side": "RIGHT", "subject_type": "file", "body": "split it up"},
+		]);
+		std::fs::write(repo.join("review-comments-91.json"), comments.to_string()).expect("fixture");
+		let target = Target::Pull {
+			repo:   Repo::new("stencil-hq", "tern"),
+			number: 91,
+			tab:    PullTab::Files,
+		};
+		super::open(&mut app, target);
+		settle(&mut app);
+
+		let rows = texts(&app, ".ghf-space > *");
+		let at = rows
+			.iter()
+			.position(|r| r.contains("let y = 0;"))
+			.expect("the added line");
+		assert!(rows[at + 1].contains("why y?") && rows[at + 1].contains("because"), "{rows:?}");
+		assert!(rows[at + 2].contains(&line(31)), "{rows:?}");
+		assert!(rows[at + 3].contains("long gone"), "under the line left above it: {rows:?}");
+		assert!(!rows[at + 3].contains("as it was"), "folded: {rows:?}");
+		let old = app.ui.query_all(".ghf-old").expect("selector");
+		let [old] = old[..] else {
+			panic!("one outdated thread")
+		};
+		let mid = center(&mut app, old);
+		press(&mut app, PointerButton::Primary, mid, mid);
+		assert!(texts(&app, ".ghf-space > *")[at + 3].contains("as it was"), "a press opens it");
+		assert!(!rows.concat().contains("split it up"));
+		assert!(texts(&app, ".ghf-body > :first-child")[0].contains("split it up"));
+
+		let code = app.ui.query_all(".ghf-space .kd-t").expect("selector");
+		let (from, to) = (app.ui.rect(code[0]).raw(), app.ui.rect(code[1]).raw());
+		press(
+			&mut app,
+			PointerButton::Primary,
+			(from.x + 1.0, from.center().y),
+			(to.right() - 1.0, to.center().y),
+		);
+		assert_eq!(stencil_ui::input::selection_text(&app.ui), format!("{}\n{}", line(27), line(28)));
+
+		let gap = app.ui.query_all(".ghf-space .kd-xb").expect("selector");
+		let all = *gap.last().expect("the gap's Expand all");
+		let at = center(&mut app, all);
+		press(&mut app, PointerButton::Primary, at, at);
+		settle(&mut app);
+		let rows = texts(&app, ".ghf-space > *");
+		assert!(rows[0].ends_with(&line(1)), "{rows:?}");
+		assert!(rows.iter().any(|r| r.contains("27 unchanged")), "the rest of the file: {rows:?}");
+		assert!(
+			!app
+				.ui
+				.query_all(".ghf-space > :first-child .tk-keyword")
+				.expect("selector")
+				.is_empty(),
+			"a revealed line is highlighted"
+		);
 	}
 
 	#[test]

@@ -158,18 +158,19 @@ impl App {
 				for step in self.draft.paste.feed(&bytes) {
 					match step {
 						PasteStep::Write(bytes) => ui.raw(&bytes),
-						PasteStep::Image(mut image) => {
-							image.upload_preview(|bytes, mime| {
+						PasteStep::Attach(mut attachment) => {
+							attachment.upload_preview(|bytes, mime| {
 								ui.tern
 									.blob(bytes, Some(mime))
 									.map_err(|err| tracing::warn!(%err, "could not preview pasted image"))
 									.ok()
 							});
-							self.draft.composer.attach(image);
+							self.draft.composer.attach(attachment);
 						},
 						// A question's text field on top takes it, as it takes
 						// typing.
 						PasteStep::Text(text) if self.overlays.paste(&text) => {},
+						PasteStep::Text(text) if self.draft.composer.attach_paths(&text) => {},
 						PasteStep::Text(text) => {
 							let at = self.draft.composer.cursor;
 							self.draft.composer.splice(at, at, &text);
@@ -227,6 +228,14 @@ impl App {
 			.is_some_and(|at| at.elapsed() < EXIT_ARM);
 		if let Some(shortcut) = shortcut(key, self.draft.composer.text.is_empty()) {
 			return self.shortcut(ui, shortcut, armed);
+		}
+		if key.name == "paste"
+			&& key
+				.text
+				.as_deref()
+				.is_some_and(|s| self.draft.composer.attach_paths(s))
+		{
+			return;
 		}
 		if self.draft.composer.key(key) == KeyResult::Submit {
 			let text = self.draft.composer.take();
@@ -410,7 +419,7 @@ impl App {
 			dock::Action::Back => self.screen.child = None,
 			dock::Action::Move(cwd) => self.move_session(ui, cwd),
 			_ if self.screen.child.is_some() => {},
-			dock::Action::Edit(edit) => self.draft.composer.edit(&edit),
+			dock::Action::Edit(edit) => self.draft.composer.edit_draft(&edit),
 			dock::Action::Undo => self.draft.composer.undo(),
 			dock::Action::Send(text) => {
 				if text == self.draft.composer.text {

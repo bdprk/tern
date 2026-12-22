@@ -205,8 +205,12 @@ impl App {
 					.is_some_and(|old| *old != status)
 				{
 					self.transcript.session.limits = transcript::Limits::default();
+					self.agent.quota.limits = None;
 				}
 				self.sign_in.account = Some(status);
+			},
+			Event::QuotaStatus(status) => {
+				self.agent.quota.limits = Some(transcript::Limits::from_quota(&status));
 			},
 			Event::Subagent { session_id, update } => {
 				let owner = owner(&session_id, self.session.id.as_ref(), self.session.opening.as_ref());
@@ -475,6 +479,7 @@ impl App {
 			self.agent.last_run = Some(LastRun { traffic, stderr: stderr.to_vec() });
 		}
 		self.agent.log_view = None;
+		self.agent.quota = super::Quota::default();
 		self.requests.clear(&mut self.overlays);
 		self.overlays.close(auth::KEY);
 		// A restarted agent is asked again; nothing waits on this one.

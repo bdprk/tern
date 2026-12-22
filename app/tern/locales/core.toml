@@ -39342,6 +39342,18 @@ vi = "plugins fixtures: một daemon chạy các khung của máy này, với c�
 zh-Hans = "plugins fixtures: 本机的窗格由守护进程管理，该进程使用自己的插件"
 zh-Hant = "plugins fixtures: 本機的窗格由背景服務管理，該程序使用自己的外掛"
 
+[core.world_scenario.plugins_load_a_daemon_runs_this_machine_s_panes]
+en = "plugins load: a daemon runs this machine's panes, with its own plugins"
+
+[core.world_scenario.plugins_load_not_a_directory]
+en = "plugins load: {path} is not a directory"
+
+[core.world_scenario.plugins_load_no_package]
+en = "plugins load: {path} holds no plugin package"
+
+[core.world_scenario.plugins_load_failed]
+en = "plugins load: {path}: {error}"
+
 [core.world_scenario.link_hold_no_match]
 en = "link-hold: no marked link holds {text}"
 ar = "link-hold: لا يوجد رابط معلَّم يحتوي على {text}"

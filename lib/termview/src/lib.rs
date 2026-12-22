@@ -1749,7 +1749,12 @@ impl Grid {
 		doc.on_event(root, EventKind::Wheel, move |doc, ev| wheel(doc, root, ev));
 		doc.on_event(input, EventKind::KeyDown, move |doc, ev| keydown(doc, root, ev));
 		doc.on_event(input, EventKind::Input, move |doc, ev| typing::input(doc, root, ev));
-		doc.on_event(pill, EventKind::PointerDown, |_, ev| ev.stop());
+		// A finger on the pill catches a coasting flick, as one on the cells
+		// does ([`pointerdown`]), which this press never reaches.
+		doc.on_event(pill, EventKind::PointerDown, move |doc, ev| {
+			ev.stop();
+			run_bare(doc, root, |grid, _| grid.fingers.coast = None);
+		});
 		doc.on_event(pill, EventKind::Click, move |doc, ev| {
 			lend(doc, root, |grid, doc, term| {
 				if let Some(term) = term {

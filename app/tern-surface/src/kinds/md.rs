@@ -2,7 +2,7 @@
 //!
 //! It draws through kit's [`MarkdownView`], set in the terminal's mono face
 //! unless a chat style sets prose in its own. As omp draws it in a terminal, a
-//! line ending inside a paragraph is a line break ([`MarkdownView::breaks`]).
+//! line ending inside a paragraph is a line break ([`Options::breaks`]).
 //!
 //! Streaming: the source is split into top-level block chunks
 //! ([`stencil_markdown::chunks`]) and each chunk is its own [`MarkdownView`],
@@ -233,8 +233,8 @@ pub(crate) struct Content<'a> {
 	pub source:      &'a str,
 	/// An unfinished streamed chunk.
 	pub streaming:   bool,
-	/// The math typeset ([`MarkdownView::math`]).
-	pub math:        Math,
+	/// Parse options shared with chunking and source selection.
+	pub options:     Options,
 	/// Source-backed inline marks.
 	pub marks:       Marks,
 	/// Collects the painted inline part hosts, even when a chunk is rebuilt.
@@ -255,8 +255,6 @@ pub(crate) struct Content<'a> {
 	pub base:        Base,
 	/// Diff fences offer a per-file layout toggle.
 	pub diff_tools:  bool,
-	/// Link schemes kept as links for the program ([`MarkdownView::schemes`]).
-	pub schemes:     Schemes,
 }
 
 /// Mounts a markdown view of `src` into `parent`.
@@ -275,7 +273,7 @@ pub(crate) fn mount_view(
 	let Content {
 		source,
 		streaming,
-		math,
+		options,
 		marks,
 		mark_hosts,
 		definitions,
@@ -285,20 +283,17 @@ pub(crate) fn mount_view(
 		cwd,
 		base,
 		diff_tools,
-		schemes,
 	} = content;
 	let code_marks = Rc::clone(&marks);
 	let code_hosts = Rc::clone(&mark_hosts);
 	let mut view = MarkdownView::default()
 		.source(footnote_marks(source).into_owned())
-		.breaks(true)
-		.math(math)
+		.options(options)
 		.code_icons(code_icons)
 		.copy_code(true)
 		.cwd(cwd)
 		.diff_layout_toggle(diff_tools)
 		.streaming(streaming)
-		.schemes(schemes)
 		.definitions(definitions)
 		.fences(true)
 		.sources(true)
@@ -526,8 +521,7 @@ impl SourceCopy for MdCopy {
 			None => drawn.len(),
 		};
 		// Parsed as the chunks draw it: a whole parse maps as the chunks'.
-		let opts =
-			Options { breaks: true, math: s.body.math(), schemes: s.links, ..Options::default() };
+		let opts = s.body.options(s.links);
 		let (_, map) = stencil_markdown::parse_mapped(drawn, &opts, &Definitions::default());
 		let range = u32::try_from(start).ok()?..u32::try_from(end).ok()?;
 		let copied = map.copied(drawn, range);
@@ -553,17 +547,17 @@ pub(crate) fn pace_measurements(
 enum Body {
 	#[default]
 	Prose,
+	Reply,
 	Thought,
 	Rail,
 }
 
 impl Body {
 	fn of(cx: &Cx<'_>, node: &Node) -> Self {
-		if !node
-			.parent()
-			.and_then(|id| cx.doc().get(id))
-			.is_some_and(view::is_thought)
-		{
+		let parent = node.parent().and_then(|id| cx.doc().get(id));
+		if parent.is_some_and(|p| Props(p.props()).str("role") == Some("omp.assistant")) {
+			Self::Reply
+		} else if !parent.is_some_and(view::is_thought) {
 			Self::Prose
 		} else if crate::rewind::is_page(cx.surface) {
 			Self::Thought
@@ -572,11 +566,21 @@ impl Body {
 		}
 	}
 
+	fn options(self, schemes: Schemes) -> Options {
+		Options {
+			breaks: true,
+			recover_svg: self == Self::Reply,
+			math: self.math(),
+			schemes,
+			..Options::default()
+		}
+	}
+
 	/// Thoughts may contain shell variables beside TeX; read their math
 	/// strictly.
 	const fn math(self) -> Math {
 		match self {
-			Self::Prose => Math::On,
+			Self::Prose | Self::Reply => Math::On,
 			Self::Thought | Self::Rail => Math::Strict,
 		}
 	}
@@ -674,8 +678,10 @@ fn draw_node(cx: &mut Cx<'_>, node: &Node, m: &mut Mounted, first: bool) {
 	// typing and the chunks follow the text then too, else they would cut
 	// the new text where the old one was cut.
 	let changed = new_revision && s.source != source;
-	let redefined = if changed {
-		let definitions = stencil_markdown::definitions(source);
+	let links = Schemes::new(p.arr("links").iter().filter_map(serde_json::Value::as_str));
+	let options = body.options(links);
+	let redefined = if changed || s.body != body {
+		let definitions = options.definitions(source);
 		if *s.defs == definitions {
 			false
 		} else {
@@ -695,11 +701,13 @@ fn draw_node(cx: &mut Cx<'_>, node: &Node, m: &mut Mounted, first: bool) {
 	{
 		// A thought's rail steps by paragraph: the one being written is a
 		// chunk of its own before its line ends.
+		let chunks = options.chunk_iter(drawn);
 		let parts: Vec<_> = if body == Body::Rail {
-			stencil_markdown::chunk_iter(drawn).eager().collect()
+			chunks.eager()
 		} else {
-			stencil_markdown::chunks(drawn)
-		};
+			chunks
+		}
+		.collect();
 		// Runs follow their chunks: forgotten with the code they ran, moved
 		// with chunks the text before them moved (all at once, from the old
 		// starts, so no run moves twice).
@@ -714,6 +722,10 @@ fn draw_node(cx: &mut Cx<'_>, node: &Node, m: &mut Mounted, first: bool) {
 					chunk.start = range.start;
 				},
 				Some(chunk) => {
+					// The menu still copies the previous source.
+					if let Some(view) = &chunk.view {
+						cx.ui.remove_class(view.root, "copy-target");
+					}
 					run::lose(cx.st, node.id(), chunk.start, |code| part.contains(code));
 					if chunk.start != range.start {
 						moves.push((chunk.start, range.start));
@@ -754,7 +766,6 @@ fn draw_node(cx: &mut Cx<'_>, node: &Node, m: &mut Mounted, first: bool) {
 	s.source_epoch = Some(epoch);
 	let run_code = cx.env.run_code;
 	let code = run::CodeOpts::of(p);
-	let links = Schemes::new(p.arr("links").iter().filter_map(serde_json::Value::as_str));
 	if remark
 		|| redefined
 		|| s.stream != stream
@@ -1054,7 +1065,7 @@ fn draw(cx: &mut Cx<'_>, id: &str, el: NodeId, s: &mut MdState) {
 			chunk.view = Some(mount_view(cx.ui, el, Content {
 				source:      &rail::shown(&chunk.src, chunk.cut),
 				streaming:   live,
-				math:        s.body.math(),
+				options:     s.body.options(s.links),
 				marks:       Rc::clone(&s.marks),
 				mark_hosts:  Rc::clone(&chunk.hosts),
 				definitions: Rc::clone(&s.defs),
@@ -1064,7 +1075,6 @@ fn draw(cx: &mut Cx<'_>, id: &str, el: NodeId, s: &mut MdState) {
 				cwd:         s.code.cwd(),
 				base:        Rc::clone(&s.base),
 				diff_tools:  true,
-				schemes:     s.links,
 			}));
 			chunk.dirty = false;
 			chunk.live = live;
@@ -1073,11 +1083,10 @@ fn draw(cx: &mut Cx<'_>, id: &str, el: NodeId, s: &mut MdState) {
 		if chunk.dirty {
 			forget_hosts(cx.st, &chunk.hosts);
 			view.set_streaming(live);
-			view.set_math(s.body.math());
+			view.set_options(s.body.options(s.links));
 			view.set_code_icons(s.code.icons);
 			view.set_cwd(s.code.cwd());
 			view.set_definitions(Rc::clone(&s.defs));
-			view.set_schemes(s.links);
 			view.set_source(cx.ui, &footnote_marks(&rail::shown(&chunk.src, chunk.cut)));
 			chunk.dirty = false;
 			chunk.live = live;
@@ -1306,13 +1315,14 @@ pub fn block_of(ui: &Document, m: &Mounted, el: NodeId) -> Option<MarkdownAt> {
 		.inclusive_ancestors(el)
 		.find(|&n| ui.node(n).tag() == Some(Tag::Table))
 		.and_then(|table| {
-			let opts = Options { math: state.body.math(), schemes: state.links, ..Options::default() };
+			let opts = state.body.options(state.links);
 			copied_table(ui, view.root, table, &chunk.src, opts, &state.defs)
 		});
 	let figure = stencil_diagram_view::figure::source_at(ui, el)
 		.zip(stencil_diagram_view::figure::palette_at(ui, el))
 		.filter(|_| inside(view.root));
-	Some(MarkdownAt { markdown: chunk.src.trim_end().to_owned(), diagram, figure, table, tex })
+	let markdown = chunk.src.trim_end().to_owned();
+	Some(MarkdownAt { root: view.root, markdown, diagram, figure, table, tex })
 }
 
 /// The clipboard flavors of rendered `table` in the chunk drawn from `src`

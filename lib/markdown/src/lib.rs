@@ -92,7 +92,7 @@ use stencil_color::Rgba8;
 pub use self::{
 	chunk::{ChunkIter, Definitions, chunk_iter, chunks, definitions},
 	diffs::{DiffFile, DiffHunk, DiffLine, DiffLineKind, diff_files},
-	inline::{Schemes, plain},
+	inline::{InlineMark, InlineMarks, Schemes, plain},
 	location::{Location, in_app_target, location},
 	map::{AtomKind, BlockKind, BlockSpan, Marks, Pair, Pos, Run, RunKind, SourceMap},
 	math::{Math, Span as MathSpan},
@@ -119,6 +119,10 @@ pub struct Options {
 	/// as omp draws Markdown in a terminal and GitHub draws comments
 	/// (CommonMark joins the lines with a space).
 	pub breaks:          bool,
+	/// In generated replies only, resume Markdown after a complete SVG
+	/// whose closing fence is missing. Use [`Options::chunk_iter`] and
+	/// [`Options::definitions`] with the same options for incremental views.
+	pub recover_svg:     bool,
 	/// The math read: `$…$` and `\(…\)` inline, `$$…$$`, `\[…\]` and
 	/// `\begin{env}` blocks ([`Math::On`] by default).
 	pub math:            Math,

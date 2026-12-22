@@ -160,14 +160,24 @@
 		--sf-chip: var(--sf-c-muted);
 	}
 	.sf-block
-		.sf-t-mark:is(.sf-t-accent, .sf-t-success, .sf-t-warning, .sf-t-error, .sf-t-info, .sf-t-muted) {
+		.sf-t-mark:is(
+			.sf-t-accent,
+			.sf-t-success,
+			.sf-t-warning,
+			.sf-t-error,
+			.sf-t-info,
+			.sf-t-muted
+		) {
 		display: inline-block;
 		height: calc(var(--sf-lh, 17px) - 3px);
 		line-height: calc(var(--sf-lh, 17px) - 3px);
 		border-radius: 4px;
 		color: var(--sf-chip);
 		/* a light page washes a tint out: its chips take a step more of their color, fill and rim */
-		background: light-dark(rgb(from var(--sf-chip) r g b/14%), rgb(from var(--sf-chip) r g b/12%));
+		background: light-dark(
+			rgb(from var(--sf-chip) r g b/14%),
+			rgb(from var(--sf-chip) r g b/12%)
+		);
 		box-shadow: 0 0 0 1px
 			light-dark(rgb(from var(--sf-chip) r g b/24%), rgb(from var(--sf-chip) r g b/18%));
 	}
@@ -224,7 +234,8 @@
 	   neutral hairline and contact shadow, a 6% tint of the tone; the tone
 	   itself is carried by the head's leading icon and word. One tone carrier
 	   per block: a failed block's rail stays quiet when its cards are toned */
-	.sf-block-body .sf-card[data-tone]:not([data-tone='neutral'], [data-role='lens.build.issue'], .selected) {
+	.sf-block-body
+		.sf-card[data-tone]:not([data-tone='neutral'], [data-role='lens.build.issue'], .selected) {
 		background: color-mix(in srgb, var(--tc) 6%, var(--bg-4));
 		box-shadow:
 			0 0 0 1px var(--l1),
@@ -541,7 +552,8 @@
 			opacity: 1;
 			transform: none;
 			transition: none;
-			.sf-block-lens, .sf-block-opt.on {
+			.sf-block-lens,
+			.sf-block-opt.on {
 				display: none;
 			}
 			.sf-block-seg {
@@ -549,7 +561,8 @@
 				padding: 0;
 				background: none;
 			}
-			.sf-block-opt, .sf-block-copy {
+			.sf-block-opt,
+			.sf-block-copy {
 				height: 20px;
 				&:hover {
 					background: var(--fill-2);
