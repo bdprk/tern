@@ -970,7 +970,8 @@ fn bitmap_frame(
 	let [left, top] = bitmap_bearing(glyph, height, [units; 2], [sx, sy]);
 	// Emoji strikes are 109–160 ppem: box-filter whole factors first so the
 	// filtered scale below never skips source pixels.
-	let factor = (1.0 / sx.max(sy)).floor();
+	let max_factor = width.max(height).max(1) as f32;
+	let factor = (1.0 / sx.max(sy)).floor().min(max_factor);
 	if factor >= 2.0 {
 		width = width.div_ceil(factor as u32);
 		height = height.div_ceil(factor as u32);
@@ -986,19 +987,20 @@ fn bitmap_frame(
 /// `image` shrunk by a whole `factor`, every output pixel the mean of its
 /// `factor`² source pixels (premultiplied, so the mean is exact).
 fn downsample(image: &Pixmap, factor: u32) -> Option<Pixmap> {
+	let factor = factor.clamp(1, image.width().max(image.height()).max(1));
 	let (w, h) = (image.width().div_ceil(factor), image.height().div_ceil(factor));
 	let mut out = Pixmap::new(w, h)?;
 	let (src, stride) = (image.data(), image.width() as usize * 4);
-	let area = factor * factor;
+	let area = u64::from(factor) * u64::from(factor);
 	for (i, pixel) in out.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
 		let (ox, oy) = ((i as u32 % w) * factor, (i as u32 / w) * factor);
-		let mut sum = [0u32; 4];
-		for y in oy..(oy + factor).min(image.height()) {
+		let mut sum = [0u64; 4];
+		for y in oy..(oy.saturating_add(factor)).min(image.height()) {
 			let row = &src[y as usize * stride..][..stride];
-			for x in ox..(ox + factor).min(image.width()) {
+			for x in ox..(ox.saturating_add(factor)).min(image.width()) {
 				let p = &row[x as usize * 4..][..4];
 				for (total, &channel) in sum.iter_mut().zip(p) {
-					*total += u32::from(channel);
+					*total += u64::from(channel);
 				}
 			}
 		}
