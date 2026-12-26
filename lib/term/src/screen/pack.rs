@@ -671,14 +671,26 @@ impl Codec {
 		}
 	}
 
+	/// Maximum uncompressed byte size accepted for a single packed history page.
+	const MAX_UNPACKED: usize = 64 << 20;
+
 	/// The raw bytes [`Codec::compress`] compressed.
 	pub(crate) fn decompress(self, packed: &[u8]) -> Result<Vec<u8>, Corrupt> {
 		match self {
 			Self::Wire | Self::Live => Ok(packed.to_vec()),
 			Self::WireLz4 | Self::LiveLz4 => {
-				lz4_flex::block::decompress_size_prepended(packed).map_err(|_| Corrupt)
+				let (len_bytes, payload) = packed.split_at_checked(4).ok_or(Corrupt)?;
+				let expected =
+					u32::from_le_bytes(len_bytes.try_into().map_err(|_| Corrupt)?) as usize;
+				if expected > Self::MAX_UNPACKED {
+					return Err(Corrupt);
+				}
+				lz4_flex::block::decompress(payload, expected).map_err(|_| Corrupt)
 			},
-			Self::Deflate => miniz_oxide::inflate::decompress_to_vec(packed).map_err(|_| Corrupt),
+			Self::Deflate => {
+				miniz_oxide::inflate::decompress_to_vec_with_limit(packed, Self::MAX_UNPACKED)
+					.map_err(|_| Corrupt)
+			},
 		}
 	}
 
