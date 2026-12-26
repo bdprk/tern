@@ -679,6 +679,7 @@ pub fn svg_ink(face: &mut Face, font: &FontInstance, px: f32, glyph: u16) -> Opt
 	let Some(bounds) = source.bounds(to_font) else {
 		return Some(SvgInk::default());
 	};
+	let _ = canvas(bounds)?;
 	let to_px = to_font * Affine2::from_scale(source.doc.scale);
 	Some(match source.node {
 		None => SvgInk::of_group(&source.doc.tree.root, to_px, bounds),
