@@ -1027,7 +1027,7 @@ impl DestFile {
 			mtime: (ftc.mtime != -1).then_some(ftc.mtime),
 			permissions: u32::try_from(ftc.permissions)
 				.ok()
-				.map(|mode| mode & 0o7777),
+				.map(|mode| mode & 0o0777),
 			needs_unlink,
 			zip: (ftc.compression == Compression::Zlib && ftype == FileType::Regular)
 				.then(zlib::Decompressor::new),
@@ -1082,6 +1082,13 @@ impl DestFile {
 				stencil_i18n::tr!("transfer_mod.cannot_write_to_a_closed_file").into_owned(),
 			)),
 			FileType::Symlink | FileType::Link => {
+				const MAX_LINK_TARGET: usize = MAX_PATH + 16;
+				if self.link_target.len().saturating_add(data.len()) > MAX_LINK_TARGET {
+					return Err(io::Error::new(
+						io::ErrorKind::InvalidInput,
+						"link target exceeds maximum length",
+					));
+				}
 				self.link_target.extend_from_slice(data);
 				self.bytes_written += data.len() as u64;
 				if is_last {
@@ -1117,12 +1124,21 @@ impl DestFile {
 
 	/// Feeds bytes to whatever is writing this file.
 	fn push_bytes(&mut self, data: &[u8], is_last: bool) -> io::Result<()> {
+		const MAX_ZLIB_CHUNK_OUTPUT: usize = 4 * 1024 * 1024;
 		let written = &mut self.bytes_written;
 		let zip = &mut self.zip;
 		match &mut self.sink {
 			Sink::Plain(file) => {
 				if let Some(state) = zip {
+					let mut expanded = 0usize;
 					state.decompress(data, is_last, &mut |chunk| {
+						expanded = expanded.saturating_add(chunk.len());
+						if expanded > MAX_ZLIB_CHUNK_OUTPUT {
+							return Err(io::Error::new(
+								io::ErrorKind::InvalidData,
+								"zlib chunk exceeded maximum decompressed size",
+							));
+						}
 						file.write_all(chunk)?;
 						*written += chunk.len() as u64;
 						Ok(())
@@ -1137,7 +1153,19 @@ impl DestFile {
 				let block_size = self.block_size;
 				let patcher = patch.patcher(block_size)?;
 				match zip {
-					Some(state) => state.decompress(data, is_last, &mut |chunk| patcher.update(chunk)),
+					Some(state) => {
+						let mut expanded = 0usize;
+						state.decompress(data, is_last, &mut |chunk| {
+							expanded = expanded.saturating_add(chunk.len());
+							if expanded > MAX_ZLIB_CHUNK_OUTPUT {
+								return Err(io::Error::new(
+									io::ErrorKind::InvalidData,
+									"zlib chunk exceeded maximum decompressed size",
+								));
+							}
+							patcher.update(chunk)
+						})
+					},
 					None => patcher.update(data),
 				}?;
 				*written = patcher.total_data();
