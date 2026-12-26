@@ -206,7 +206,11 @@ fn parse(words: impl IntoIterator<Item = OsString>) -> Result<Args, Usage> {
 					if joined.is_some() {
 						return Err(Usage::Twice(flag));
 					}
-					joined = Some(value.parse::<i32>().map_err(|_| number())?);
+					let fd = value.parse::<i32>().map_err(|_| number())?;
+					if fd < 3 {
+						return Err(number());
+					}
+					joined = Some(fd);
 				}
 			},
 		}
