@@ -1926,17 +1926,17 @@ fn calc_sum<'i>(input: &mut Parser<'i>, dpi: f32) -> ResultAt<'i, Calc> {
 		let state = input.state();
 		let token = input.next().ok().cloned();
 		match token {
-			Some(Token::Delim('+')) => {
+			Some(tok @ Token::Delim('+')) => {
 				terms += 1;
 				if terms > MAX_CALC_TERMS {
-					return Err(input.new_custom_error(()));
+					return Err(input.new_basic_unexpected_token_error(tok).into());
 				}
 				acc = Calc::Sum(CssBox::new(acc), CssBox::new(calc_product(input, dpi)?));
 			},
-			Some(Token::Delim('-')) => {
+			Some(tok @ Token::Delim('-')) => {
 				terms += 1;
 				if terms > MAX_CALC_TERMS {
-					return Err(input.new_custom_error(()));
+					return Err(input.new_basic_unexpected_token_error(tok).into());
 				}
 				acc = Calc::Difference(CssBox::new(acc), CssBox::new(calc_product(input, dpi)?));
 			},
@@ -1956,17 +1956,17 @@ fn calc_product<'i>(input: &mut Parser<'i>, dpi: f32) -> ResultAt<'i, Calc> {
 		let state = input.state();
 		let token = input.next().ok().cloned();
 		match token {
-			Some(Token::Delim('*')) => {
+			Some(tok @ Token::Delim('*')) => {
 				terms += 1;
 				if terms > MAX_CALC_TERMS {
-					return Err(input.new_custom_error(()));
+					return Err(input.new_basic_unexpected_token_error(tok).into());
 				}
 				acc = Calc::Product(CssBox::new(acc), CssBox::new(calc_value(input, dpi)?));
 			},
-			Some(Token::Delim('/')) => {
+			Some(tok @ Token::Delim('/')) => {
 				terms += 1;
 				if terms > MAX_CALC_TERMS {
-					return Err(input.new_custom_error(()));
+					return Err(input.new_basic_unexpected_token_error(tok).into());
 				}
 				acc = Calc::Quotient(CssBox::new(acc), CssBox::new(calc_value(input, dpi)?));
 			},
