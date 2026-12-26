@@ -476,10 +476,7 @@ fn planes(bytes: &[u8], document: &Document<'_>, needed: usize) -> Result<Vec<Ve
 		},
 		2 | 3 => {
 			let total = plane.checked_mul(needed).ok_or(Error::TooLarge)?;
-			let all = plane
-				.checked_mul(document.channels)
-				.ok_or(Error::TooLarge)?;
-			let inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, all)
+			let inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, total)
 				.or_else(|e| match e.status {
 					// Only the needed channels' worth may be read before the
 					// limit stops it; anything else is broken data.
