@@ -67,7 +67,10 @@ pub fn has_script(nodes: &[Node]) -> bool {
 	nodes.iter().any(|node| match node {
 		Node::Text(_) => false,
 		Node::Element { tag, attrs, children } => {
-			matches!(tag.as_str(), "script" | "iframe" | "object" | "embed")
+			tag.eq_ignore_ascii_case("script")
+				|| tag.eq_ignore_ascii_case("iframe")
+				|| tag.eq_ignore_ascii_case("object")
+				|| tag.eq_ignore_ascii_case("embed")
 				|| attrs.iter().any(|(name, value)| {
 					(name.len() > 2 && name[..2].eq_ignore_ascii_case("on"))
 						|| (matches!(
