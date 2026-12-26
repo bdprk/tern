@@ -2644,9 +2644,10 @@ enum PickleVal {
 
 /// Result of statically scanning a Python pickle opcode stream.
 struct PickleScan {
-	protocol: u8,
-	globals:  Vec<(String, String)>,
-	unsafe_g: Vec<String>,
+	protocol:   u8,
+	globals:    Vec<(String, String)>,
+	unsafe_g:   Vec<String>,
+	incomplete: bool,
 }
 
 /// Control-flow outcome of executing one static pickle opcode step.
@@ -2715,6 +2716,7 @@ struct PickleScanner<'a> {
 	seen_globals: HashSet<String>,
 	globals:      Vec<(String, String)>,
 	unsafe_g:     Vec<String>,
+	incomplete:   bool,
 }
 
 impl<'a> PickleScanner<'a> {
@@ -2731,6 +2733,7 @@ impl<'a> PickleScanner<'a> {
 			seen_globals: HashSet::default(),
 			globals: Vec::new(),
 			unsafe_g: Vec::new(),
+			incomplete: false,
 		}
 	}
 
@@ -2739,6 +2742,8 @@ impl<'a> PickleScanner<'a> {
 	fn push(&mut self, val: PickleVal) {
 		if self.stack.len() < MAX_PICKLE_STACK {
 			self.stack.push(val);
+		} else {
+			self.incomplete = true;
 		}
 	}
 
@@ -3004,6 +3009,8 @@ impl<'a> PickleScanner<'a> {
 				let module = self.stack.pop();
 				if let (Some(PickleVal::Str(m)), Some(PickleVal::Str(n))) = (module, name) {
 					self.record_global(m, n);
+				} else {
+					self.incomplete = true;
 				}
 				self.push(PickleVal::Other);
 			},
@@ -3129,8 +3136,9 @@ impl<'a> PickleScanner<'a> {
 				let Some(line) = self.read_line() else {
 					return ScanStep::Eof;
 				};
-				let val = if line.len() <= MAX_PICKLE_STR_KEEP {
-					PickleVal::Str(line.to_owned())
+				let decoded = decode_py_unicode_escapes(line);
+				let val = if decoded.len() <= MAX_PICKLE_STR_KEEP {
+					PickleVal::Str(decoded)
 				} else {
 					PickleVal::Other
 				};
@@ -3196,16 +3204,58 @@ fn scan_pickle_stream(bytes: &[u8]) -> Option<PickleScan> {
 	} else {
 		saw_stop && !hit_invalid
 	};
+	let incomplete = scanner.incomplete || !saw_stop;
 	valid.then_some(PickleScan {
 		protocol: scanner.protocol,
-		globals:  scanner.globals,
+		globals: scanner.globals,
 		unsafe_g: scanner.unsafe_g,
+		incomplete,
 	})
 }
 
+/// Decodes Python `raw-unicode-escape` (`\uXXXX` and `\UXXXXXXXX`) sequences
+/// used by pickle protocol 0 `UNICODE` (`V`) opcodes.
+fn decode_py_unicode_escapes(input: &str) -> String {
+	if !input.contains('\\') {
+		return input.to_owned();
+	}
+	let bytes = input.as_bytes();
+	let mut out = String::with_capacity(input.len());
+	let mut i = 0;
+	while i < bytes.len() {
+		if bytes[i] == b'\\' && i + 1 < bytes.len() {
+			let hex_len = match bytes[i + 1] {
+				b'u' => Some(4),
+				b'U' => Some(8),
+				_ => None,
+			};
+			if let Some(len) = hex_len
+				&& i + 2 + len <= bytes.len()
+				&& let Ok(hex) = std::str::from_utf8(&bytes[i + 2..i + 2 + len])
+				&& let Ok(code) = u32::from_str_radix(hex, 16)
+				&& let Some(ch) = char::from_u32(code)
+			{
+				out.push(ch);
+				i += 2 + len;
+				continue;
+			}
+		}
+		if let Some(ch) = input[i..].chars().next() {
+			out.push(ch);
+			i += ch.len_utf8();
+		} else {
+			break;
+		}
+	}
+	out
+}
+
 /// Formats the `Safety` row value from the list of flagged unsafe callables.
-fn format_pickle_safety(unsafe_g: &[String]) -> String {
+fn format_pickle_safety(unsafe_g: &[String], incomplete: bool) -> String {
 	if unsafe_g.is_empty() {
+		if incomplete {
+			return String::from("Warning: scan incomplete (cannot verify safety)");
+		}
 		return String::from("No unsafe globals detected");
 	}
 	let shown = unsafe_g.len().min(8);
@@ -3246,7 +3296,7 @@ fn parse_pickle(bytes: &[u8], kind: &str) -> Option<FactSheet> {
 	let mut rows = Vec::new();
 	push_row(&mut rows, "Protocol", format!("Pickle v{}", scan.protocol));
 	push_row(&mut rows, "Globals Referenced", scan.globals.len().to_string());
-	push_row(&mut rows, "Safety", format_pickle_safety(&scan.unsafe_g));
+	push_row(&mut rows, "Safety", format_pickle_safety(&scan.unsafe_g, scan.incomplete));
 
 	let text_preview = Some(format_pickle_globals_preview(&scan));
 	Some(FactSheet { kind: Some(kind.to_owned()), rows, text_preview, ..FactSheet::default() })
@@ -3296,7 +3346,7 @@ fn parse_pytorch(bytes: &[u8]) -> Option<FactSheet> {
 	}
 	if let Some(s) = &scan {
 		push_row(&mut rows, "Globals Referenced", s.globals.len().to_string());
-		push_row(&mut rows, "Safety", format_pickle_safety(&s.unsafe_g));
+		push_row(&mut rows, "Safety", format_pickle_safety(&s.unsafe_g, s.incomplete));
 	}
 
 	let mut preview = String::new();
