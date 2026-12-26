@@ -92,9 +92,17 @@ pub fn capture(
 				h: f64::from(still.image.height) / still.scale,
 			},
 		};
+		const MAX_EDGE: f64 = 16_384.0;
 		let width = (area.w * scale).round();
 		let height = (area.h * scale).round();
-		if width < 1.0 || height < 1.0 || width * height > MAX_PIXELS {
+		if !width.is_finite()
+			|| !height.is_finite()
+			|| width < 1.0
+			|| height < 1.0
+			|| width > MAX_EDGE
+			|| height > MAX_EDGE
+			|| width * height > MAX_PIXELS
+		{
 			tracing::debug!(width, height, "capture refused: the image is out of range");
 			inner.answer(call, Err(format!("capture: a {width}×{height} px image is out of range")));
 			return;
