@@ -265,12 +265,28 @@ impl Drop for Decoder {
 }
 
 fn ffmpeg(path: &Path, start_secs: f64) -> Command {
+	let abs_path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
 	let mut command = Command::new("ffmpeg");
 	command
-		.args(["-v", "error", "-nostdin", "-ss"])
+		.args([
+			"-v",
+			"error",
+			"-nostdin",
+			"-max_alloc",
+			"134217728",
+			"-max_pixels",
+			"33554432",
+			"-probesize",
+			"4194304",
+			"-analyzeduration",
+			"2000000",
+			"-protocol_whitelist",
+			"file",
+			"-ss",
+		])
 		.arg(format!("{:.3}", start_secs.max(0.0)))
 		.arg("-i")
-		.arg(path);
+		.arg(abs_path);
 	command
 }
 
@@ -657,18 +673,29 @@ fn publish_frame(shared: &Arc<Mutex<SharedState>>, frame: RgbaFrame, wake: Optio
 
 /// Probes stream dimensions, FPS, duration, and codecs via `ffprobe` on `PATH`.
 fn probe_with_ffprobe(path: &Path, stopping: &flume::Receiver<()>) -> Result<ProbedStream> {
+	let abs_path = std::path::absolute(path)
+		.map_err(|err| AvError::Backend(format!("invalid media path: {err}")))?;
 	let mut command = Command::new("ffprobe");
 	command
 		.args([
 			"-v",
 			"error",
+			"-max_alloc",
+			"134217728",
+			"-probesize",
+			"4194304",
+			"-analyzeduration",
+			"2000000",
+			"-protocol_whitelist",
+			"file",
 			"-show_entries",
 			"format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,\
 			 sample_rate,channels",
 			"-of",
 			"default=noprint_wrappers=0",
+			"-i",
 		])
-		.arg(path);
+		.arg(abs_path);
 	let (status, output) = Decoder::capture(&mut command, 4 << 20, stopping)
 		.map_err(|err| AvError::Backend(format!("ffprobe unavailable: {err}")))?;
 
