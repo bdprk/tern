@@ -694,15 +694,28 @@ fn add_file(files: &mut Vec<(String, Vec<u8>)>, path: String, bytes: Vec<u8>) {
 	}
 }
 
+/// Extracts a single safe filename component, rejecting path separators,
+/// traversal (`..`/`.`), NUL bytes, and Windows drive prefixes.
+fn sanitize_export_filename(raw: &str) -> Option<&str> {
+	let base = raw.rsplit(['/', '\\']).next()?;
+	if base.is_empty()
+		|| matches!(base, "." | "..")
+		|| base.contains('\0')
+		|| base.contains(':')
+	{
+		return None;
+	}
+	Some(base)
+}
+
 /// Saves a cell's attachments under `dir` and points its `attachment:`
 /// references at them (`ExtractAttachmentsPreprocessor`).
 fn extract_attachments(cell: &Cell, dir: &str, files: &mut Vec<(String, Vec<u8>)>) -> String {
 	let mut source = cell.source.clone();
 	for (name, bundle) in cell.attachments.iter().flatten() {
-		let file = name.rsplit('/').next().unwrap_or(name);
-		if file.is_empty() {
+		let Some(file) = sanitize_export_filename(name) else {
 			continue;
-		}
+		};
 		let Some(data) = bundle.attachment_key().and_then(|key| bundle.text(key)) else {
 			continue;
 		};
@@ -783,7 +796,7 @@ fn extract_output<'a>(
 		let name = match metadata
 			.get("filename")
 			.and_then(Value::as_str)
-			.filter(|n| !n.is_empty())
+			.and_then(sanitize_export_filename)
 		{
 			Some(name)
 				if name
